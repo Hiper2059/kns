@@ -228,12 +228,6 @@ function App() {
     setForumPage(1)
   }, [searchTerm])
 
-  useEffect(() => {
-    if (forumPage > forumTotalPages) {
-      setForumPage(forumTotalPages)
-    }
-  }, [forumPage, forumTotalPages])
-
   const filteredForumPosts = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase()
     if (!keyword) {
@@ -256,6 +250,12 @@ function App() {
     const start = (forumPage - 1) * FORUM_PAGE_SIZE
     return filteredForumPosts.slice(start, start + FORUM_PAGE_SIZE)
   }, [filteredForumPosts, forumPage])
+
+  useEffect(() => {
+    if (forumPage > forumTotalPages) {
+      setForumPage(forumTotalPages)
+    }
+  }, [forumPage, forumTotalPages])
 
   const fetchForumData = useCallback(async () => {
     try {
