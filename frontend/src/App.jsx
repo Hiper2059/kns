@@ -781,6 +781,55 @@ function App() {
     }
   }
 
+  const handlePermanentDeletePost = async postId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm('Xóa vĩnh viễn bài viết này? Dữ liệu sẽ không thể khôi phục.')) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/forum/deleted/posts/${postId}`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+
+      alert(response.data.message || 'Đã xóa vĩnh viễn bài viết.')
+      fetchDeletedPosts()
+      fetchDeletedComments()
+      fetchForumData()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa vĩnh viễn được bài viết.')
+    }
+  }
+
+  const handlePermanentDeleteComment = async commentId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm('Xóa vĩnh viễn bình luận này? Dữ liệu sẽ không thể khôi phục.')) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/forum/deleted/comments/${commentId}`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+
+      alert(response.data.message || 'Đã xóa vĩnh viễn bình luận.')
+      fetchDeletedComments()
+      fetchForumData()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa vĩnh viễn được bình luận.')
+    }
+  }
+
   const handleDeleteModerationReport = async reportId => {
     if (!currentUser || currentRole !== 'admin') {
       return
@@ -1567,11 +1616,17 @@ function App() {
                         <p>
                           <strong>{post.title}</strong> · {post.author} · {post.category}
                         </p>
+                        <p>Nội dung: {post.content}</p>
                         <p>Lý do ẩn: {post.deletionReason || 'Không rõ'}</p>
                         <p>Ẩn bởi: {post.deletedBy || 'Không rõ'} · Lúc: {post.deletedAt ? new Date(post.deletedAt).toLocaleString('vi-VN') : 'Không rõ'}</p>
-                        <button className="btn-post" onClick={() => handleRestorePost(post._id)}>
-                          Khôi phục bài viết
-                        </button>
+                        <div className="management-actions">
+                          <button className="btn-post" onClick={() => handleRestorePost(post._id)}>
+                            Khôi phục bài viết
+                          </button>
+                          <button className="btn-danger" onClick={() => handlePermanentDeletePost(post._id)}>
+                            Xóa vĩnh viễn
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1592,9 +1647,14 @@ function App() {
                         <p>Nội dung: {comment.text}</p>
                         <p>Lý do ẩn: {comment.deletionReason || 'Không rõ'}</p>
                         <p>Ẩn bởi: {comment.deletedBy || 'Không rõ'} · Lúc: {comment.deletedAt ? new Date(comment.deletedAt).toLocaleString('vi-VN') : 'Không rõ'}</p>
-                        <button className="btn-post" onClick={() => handleRestoreComment(comment._id)}>
-                          Khôi phục bình luận
-                        </button>
+                        <div className="management-actions">
+                          <button className="btn-post" onClick={() => handleRestoreComment(comment._id)}>
+                            Khôi phục bình luận
+                          </button>
+                          <button className="btn-danger" onClick={() => handlePermanentDeleteComment(comment._id)}>
+                            Xóa vĩnh viễn
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -1048,6 +1048,47 @@ app.get('/api/forum/deleted/comments', requireAdmin, async (req, res) => {
   }
 });
 
+app.delete('/api/forum/deleted/posts/:id', requireAdmin, async (req, res) => {
+  try {
+    const post = await ForumPost.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết.' });
+    }
+
+    if (!post.isDeleted) {
+      return res.status(400).json({ message: 'Bài viết này chưa ở trạng thái đã ẩn.' });
+    }
+
+    await ForumComment.deleteMany({ postId: post._id });
+    await ForumPost.deleteOne({ _id: post._id });
+
+    res.json({ message: 'Đã xóa vĩnh viễn bài viết và bình luận liên quan.' });
+  } catch (error) {
+    console.error('Loi xoa vinh vien post:', error);
+    res.status(500).json({ message: 'Không xóa vĩnh viễn được bài viết.' });
+  }
+});
+
+app.delete('/api/forum/deleted/comments/:id', requireAdmin, async (req, res) => {
+  try {
+    const comment = await ForumComment.findById(req.params.id);
+    if (!comment) {
+      return res.status(404).json({ message: 'Không tìm thấy bình luận.' });
+    }
+
+    if (!comment.isDeleted) {
+      return res.status(400).json({ message: 'Bình luận này chưa ở trạng thái đã ẩn.' });
+    }
+
+    await ForumComment.deleteOne({ _id: comment._id });
+
+    res.json({ message: 'Đã xóa vĩnh viễn bình luận.' });
+  } catch (error) {
+    console.error('Loi xoa vinh vien comment:', error);
+    res.status(500).json({ message: 'Không xóa vĩnh viễn được bình luận.' });
+  }
+});
+
 app.patch('/api/forum/posts/:id/restore', requireAdmin, async (req, res) => {
   try {
     const post = await ForumPost.findById(req.params.id);
