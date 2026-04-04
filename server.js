@@ -64,6 +64,7 @@ const User = mongoose.model('User', userSchema);
 
 const normalizeRole = value => (value === 'admin' ? 'admin' : 'user');
 const allowedStatuses = new Set(['active', 'suspended', 'banned']);
+const getEffectiveStatus = user => user?.status || 'active';
 
 const videoLinkSchema = new mongoose.Schema(
   {
@@ -380,7 +381,7 @@ const requireActiveUser = async (req, res, next) => {
       return res.status(401).json({ message: 'Người dùng không tồn tại.' });
     }
 
-    if (user.status !== 'active') {
+    if (getEffectiveStatus(user) !== 'active') {
       return res.status(403).json({ message: 'Tài khoản không ở trạng thái active.' });
     }
 
@@ -429,8 +430,19 @@ const ensureAdminUser = async () => {
 
   const existingAdmin = await User.findOne({ username: adminUsername });
   if (existingAdmin) {
+    let shouldSave = false;
+
     if (existingAdmin.role !== 'admin') {
       existingAdmin.role = 'admin';
+      shouldSave = true;
+    }
+
+    if (!existingAdmin.status) {
+      existingAdmin.status = 'active';
+      shouldSave = true;
+    }
+
+    if (shouldSave) {
       await existingAdmin.save();
     }
     return;
@@ -489,9 +501,11 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ message: 'Sai tên hoặc mật khẩu rồi, kiểm tra lại nhé!' });
     }
 
-    if (user.status !== 'active') {
+    const userStatus = getEffectiveStatus(user);
+
+    if (userStatus !== 'active') {
       return res.status(403).json({
-        message: `Tai khoan dang o trang thai ${user.status}. Vui long lien he admin.`
+        message: `Tai khoan dang o trang thai ${userStatus}. Vui long lien he admin.`
       });
     }
 
@@ -499,7 +513,7 @@ app.post('/api/login', async (req, res) => {
       message: 'Chào mừng cậu trở lại!',
       username: user.username,
       role: user.role,
-      status: user.status,
+      status: userStatus,
       violationCount: user.violationCount || 0
     });
   } catch (error) {
