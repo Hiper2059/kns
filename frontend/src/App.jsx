@@ -3,7 +3,9 @@ import axios from 'axios'
 import YouTube from 'react-youtube'
 import './App.css'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? 'http://localhost:5000' : 'https://kns-1.onrender.com')
 
 const categories = ['Võ thuật', 'Giao tiếp', 'Quản lý thời gian', 'Tài chính', 'Tư duy']
 
