@@ -702,6 +702,36 @@ function App() {
     }
   }
 
+  const handleAdminDeletePost = async post => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm(`Xóa bài viết "${post.title}" của ${post.author}?`)) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/forum/posts/${post.id}`, {
+        headers: {
+          'x-user': currentUser
+        }
+      })
+
+      alert(response.data.message || 'Đã xóa bài viết.')
+      setForumPosts(prev => prev.filter(item => String(item.id) !== String(post.id)))
+      setCommentsByPost(prev => {
+        const next = { ...prev }
+        delete next[String(post.id)]
+        return next
+      })
+      fetchDeletedPosts()
+      fetchDeletedComments()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa được bài viết.')
+    }
+  }
+
   const handleRestorePost = async postId => {
     if (!currentUser || currentRole !== 'admin') {
       return
@@ -748,6 +778,52 @@ function App() {
       fetchForumData()
     } catch (error) {
       alert(error.response?.data?.message || 'Không khôi phục được bình luận.')
+    }
+  }
+
+  const handleDeleteModerationReport = async reportId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm('Xóa report kiểm duyệt AI này?')) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/moderation/reports/${reportId}`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+
+      alert(response.data.message || 'Đã xóa report kiểm duyệt.')
+      setModerationReports(prev => prev.filter(report => String(report._id) !== String(reportId)))
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa được report kiểm duyệt.')
+    }
+  }
+
+  const handleClearModerationReports = async () => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm('Xóa toàn bộ lịch sử kiểm duyệt AI?')) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/moderation/reports`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+
+      alert(response.data.message || 'Đã xóa toàn bộ lịch sử kiểm duyệt.')
+      setModerationReports([])
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa được toàn bộ lịch sử kiểm duyệt.')
     }
   }
 
@@ -1432,6 +1508,15 @@ function App() {
 
               <div className="management-card">
                 <h4>Lịch sử AI kiểm duyệt report</h4>
+                <div className="management-actions">
+                  <button
+                    className="btn-danger"
+                    onClick={handleClearModerationReports}
+                    disabled={!moderationReports.length}
+                  >
+                    Xóa toàn bộ lịch sử
+                  </button>
+                </div>
                 {moderationReports.length ? (
                   <div className="report-list">
                     {moderationReports.map(report => (
@@ -1441,11 +1526,35 @@ function App() {
                         </p>
                         <p>Nội dung: {report.content}</p>
                         <p>Lý do: {report.reason || 'Không có'}</p>
+                        <button className="btn-danger" onClick={() => handleDeleteModerationReport(report._id)}>
+                          Xóa report này
+                        </button>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <p>Chưa có report nào.</p>
+                )}
+              </div>
+
+              <div className="management-card">
+                <h4>Xóa nhanh bài viết đang hiển thị</h4>
+                {forumPosts.length ? (
+                  <div className="report-list">
+                    {forumPosts.map(post => (
+                      <div key={post.id} className="report-item">
+                        <p>
+                          <strong>{post.title}</strong> · {post.author} · {post.category}
+                        </p>
+                        <p>{post.content}</p>
+                        <button className="btn-danger" onClick={() => handleAdminDeletePost(post)}>
+                          Xóa bài viết này
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p>Không có bài viết nào để xóa.</p>
                 )}
               </div>
 

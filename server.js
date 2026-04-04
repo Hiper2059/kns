@@ -987,6 +987,33 @@ app.get('/api/moderation/reports', requireAdmin, async (req, res) => {
   }
 });
 
+app.delete('/api/moderation/reports/:id', requireAdmin, async (req, res) => {
+  try {
+    const deleted = await ModerationReport.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Không tìm thấy report để xóa.' });
+    }
+
+    res.json({ message: 'Đã xóa report kiểm duyệt.' });
+  } catch (error) {
+    console.error('Loi xoa moderation report:', error);
+    res.status(500).json({ message: 'Không xóa được report kiểm duyệt.' });
+  }
+});
+
+app.delete('/api/moderation/reports', requireAdmin, async (req, res) => {
+  try {
+    const result = await ModerationReport.deleteMany({});
+    res.json({
+      message: `Đã xóa ${result.deletedCount || 0} report kiểm duyệt.`,
+      deletedCount: result.deletedCount || 0
+    });
+  } catch (error) {
+    console.error('Loi xoa tat ca moderation reports:', error);
+    res.status(500).json({ message: 'Không xóa được toàn bộ report kiểm duyệt.' });
+  }
+});
+
 app.get('/api/forum/deleted/posts', requireAdmin, async (req, res) => {
   try {
     const reason = req.query.reason ? String(req.query.reason).trim() : '';
