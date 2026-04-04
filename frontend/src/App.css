@@ -154,6 +154,33 @@
   cursor: not-allowed;
 }
 
+.btn-danger,
+.btn-report {
+  border: none;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-danger {
+  background: #f04438;
+  color: #fff;
+}
+
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-report {
+  margin-top: 8px;
+  background: #fff3eb;
+  color: #a83f20;
+  border: 1px solid #ffd8c6;
+}
+
 .main-content {
   width: min(1220px, 100%);
   margin: 0 auto;
@@ -490,6 +517,19 @@
   gap: 12px;
 }
 
+.forum-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+
+.forum-pagination span {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .forum-head {
   display: flex;
   align-items: center;
@@ -598,6 +638,44 @@
   gap: 12px;
 }
 
+.management-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.management-actions select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: #fff;
+  color: var(--text-main);
+}
+
+.management-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 12px;
+}
+
+.management-card h4 {
+  margin-bottom: 10px;
+}
+
+.video-admin-form {
+  display: grid;
+  grid-template-columns: 180px 1fr auto;
+  gap: 8px;
+}
+
+.video-admin-form select,
+.video-admin-form input {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+
 .management-list {
   display: flex;
   flex-direction: column;
@@ -625,6 +703,31 @@
   border-radius: 10px;
   padding: 10px;
   min-width: 110px;
+}
+
+.user-admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-item {
+  border: 1px solid #f4e7da;
+  border-radius: 10px;
+  background: #fffcf8;
+  padding: 10px;
+}
+
+.report-item p + p {
+  margin-top: 4px;
 }
 
 .chat-container.floating-chat {
@@ -811,6 +914,10 @@
 
   .comment-form {
     flex-direction: column;
+  }
+
+  .video-admin-form {
+    grid-template-columns: 1fr;
   }
 
   .management-item {

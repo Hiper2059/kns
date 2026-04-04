@@ -40,6 +40,19 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ['admin', 'user'],
       default: 'user'
+    },
+    status: {
+      type: String,
+      enum: ['active', 'suspended', 'banned'],
+      default: 'active'
+    },
+    violationCount: {
+      type: Number,
+      default: 0
+    },
+    lastViolationAt: {
+      type: Date,
+      default: null
     }
   },
   {
@@ -50,6 +63,334 @@ const userSchema = new mongoose.Schema(
 const User = mongoose.model('User', userSchema);
 
 const normalizeRole = value => (value === 'admin' ? 'admin' : 'user');
+const allowedStatuses = new Set(['active', 'suspended', 'banned']);
+
+const videoLinkSchema = new mongoose.Schema(
+  {
+    category: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    url: {
+      type: String,
+      required: true,
+      trim: true,
+      unique: true
+    },
+    addedBy: {
+      type: String,
+      required: true,
+      trim: true
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const VideoLink = mongoose.model('VideoLink', videoLinkSchema);
+
+const moderationReportSchema = new mongoose.Schema(
+  {
+    targetType: {
+      type: String,
+      enum: ['post', 'comment'],
+      required: true
+    },
+    targetId: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    targetAuthor: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    content: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    reporter: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    decision: {
+      type: String,
+      enum: ['keep', 'delete'],
+      required: true
+    },
+    reason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    confidence: {
+      type: Number,
+      default: 0
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const ModerationReport = mongoose.model('ModerationReport', moderationReportSchema);
+
+const forumPostSchema = new mongoose.Schema(
+  {
+    author: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    category: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    title: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    content: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false
+    },
+    deletedAt: {
+      type: Date,
+      default: null
+    },
+    deletedBy: {
+      type: String,
+      default: null
+    },
+    deletionReason: {
+      type: String,
+      default: null
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const forumCommentSchema = new mongoose.Schema(
+  {
+    postId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ForumPost',
+      required: true,
+      index: true
+    },
+    author: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    text: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false
+    },
+    deletedAt: {
+      type: Date,
+      default: null
+    },
+    deletedBy: {
+      type: String,
+      default: null
+    },
+    deletionReason: {
+      type: String,
+      default: null
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const ForumPost = mongoose.model('ForumPost', forumPostSchema);
+const ForumComment = mongoose.model('ForumComment', forumCommentSchema);
+
+const defaultCategoryVideos = {
+  'Võ thuật': [
+    'https://www.youtube.com/embed/5_9Q52gE1yI',
+    'https://www.youtube.com/embed/2X0p7k1G_L8'
+  ],
+  'Giao tiếp': [
+    'https://www.youtube.com/embed/HAnw168huqA',
+    'https://www.youtube.com/embed/t6zicFwR8jU'
+  ],
+  'Quản lý thời gian': ['https://www.youtube.com/embed/iONDebHX9qk'],
+  'Tài chính': ['https://www.youtube.com/embed/4j2emwRkeEE'],
+  'Tư duy': ['https://www.youtube.com/embed/fD1512_XJEw']
+};
+
+const isValidYouTubeUrl = value => {
+  if (!value || typeof value !== 'string') {
+    return false;
+  }
+
+  const trimmed = value.trim();
+  const patterns = [
+    /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{6,}$/,
+    /^https:\/\/youtu\.be\/[A-Za-z0-9_-]{6,}$/,
+    /^https:\/\/www\.youtube\.com\/embed\/[A-Za-z0-9_-]{6,}$/
+  ];
+
+  return patterns.some(pattern => pattern.test(trimmed));
+};
+
+const toEmbedUrl = inputUrl => {
+  const trimmed = inputUrl.trim();
+  if (trimmed.includes('/embed/')) {
+    return trimmed;
+  }
+
+  if (trimmed.includes('youtu.be/')) {
+    const videoId = trimmed.split('youtu.be/')[1].split(/[?&]/)[0];
+    return `https://www.youtube.com/embed/${videoId}`;
+  }
+
+  const url = new URL(trimmed);
+  const videoId = url.searchParams.get('v');
+  return `https://www.youtube.com/embed/${videoId}`;
+};
+
+const evaluateModeration = async text => {
+  if (!process.env.GEMINI_API_KEY) {
+    return {
+      decision: 'keep',
+      reason: 'Chua cau hinh GEMINI_API_KEY.',
+      confidence: 0
+    };
+  }
+
+  const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+  const prompt = `Bạn là bộ lọc kiểm duyệt tiếng Việt cho diễn đàn.\n` +
+    `Hãy đọc nội dung và trả về JSON duy nhất theo đúng schema sau:\n` +
+    `{\"decision\":\"keep|delete\",\"reason\":\"...\",\"confidence\":0-1}.\n` +
+    `Quy tắc:\n` +
+    `- decision=delete nếu có chửi bậy, công kích thô tục, xúc phạm nặng, kích động thù ghét.\n` +
+    `- decision=keep nếu nội dung bình thường hoặc góp ý lịch sự.\n` +
+    `- reason ngắn gọn dưới 120 ký tự.\n` +
+    `Nội dung cần kiểm duyệt: ${text}`;
+
+  const result = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json'
+    }
+  });
+
+  const raw = result.response.text();
+  let parsed;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      decision: 'keep',
+      reason: 'Khong phan tich duoc ket qua AI.',
+      confidence: 0
+    };
+  }
+
+  const decision = parsed?.decision === 'delete' ? 'delete' : 'keep';
+  const reason = typeof parsed?.reason === 'string' ? parsed.reason.slice(0, 120) : '';
+  const numericConfidence = Number(parsed?.confidence);
+  const confidence = Number.isFinite(numericConfidence)
+    ? Math.max(0, Math.min(1, numericConfidence))
+    : 0;
+
+  return { decision, reason, confidence };
+};
+
+const seedDefaultVideoLinks = async () => {
+  const hasAny = await VideoLink.exists({});
+  if (hasAny) {
+    return;
+  }
+
+  const seedPayload = [];
+  for (const [category, urls] of Object.entries(defaultCategoryVideos)) {
+    for (const url of urls) {
+      seedPayload.push({
+        category,
+        url,
+        addedBy: process.env.ADMIN_USERNAME || 'admin'
+      });
+    }
+  }
+
+  if (seedPayload.length) {
+    await VideoLink.insertMany(seedPayload);
+  }
+};
+
+const defaultForumPosts = [
+  {
+    author: 'Hải Đăng',
+    category: 'Tài chính',
+    title: 'Cách quản lý chi tiêu cho sinh viên năm nhất?',
+    content: 'Tháng nào mình cũng nhẵn túi, xin cao nhân chỉ giáo...'
+  },
+  {
+    author: 'Minh Anh',
+    category: 'Giao tiếp',
+    title: 'Làm sao để bớt run khi thuyết trình?',
+    content: 'Mỗi lần lên bục là tim mình đập loạn nhịp...'
+  }
+];
+
+const seedDefaultForumPosts = async () => {
+  const hasAny = await ForumPost.exists({});
+  if (hasAny) {
+    return;
+  }
+
+  await ForumPost.insertMany(defaultForumPosts);
+};
+
+const requireActiveUser = async (req, res, next) => {
+  try {
+    const username = req.header('x-user');
+    if (!username) {
+      return res.status(401).json({ message: 'Cần đăng nhập để thực hiện thao tác này.' });
+    }
+
+    const user = await User.findOne({ username: username.trim() }).lean();
+    if (!user) {
+      return res.status(401).json({ message: 'Người dùng không tồn tại.' });
+    }
+
+    if (user.status !== 'active') {
+      return res.status(403).json({ message: 'Tài khoản không ở trạng thái active.' });
+    }
+
+    req.currentUser = user;
+    next();
+  } catch (error) {
+    console.error('Loi xac thuc user:', error);
+    res.status(500).json({ message: 'Lỗi hệ thống khi xác thực user.' });
+  }
+};
 
 const requireAdmin = async (req, res, next) => {
   try {
@@ -148,16 +489,150 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ message: 'Sai tên hoặc mật khẩu rồi, kiểm tra lại nhé!' });
     }
 
-    res.json({ message: 'Chào mừng cậu trở lại!', username: user.username, role: user.role });
+    if (user.status !== 'active') {
+      return res.status(403).json({
+        message: `Tai khoan dang o trang thai ${user.status}. Vui long lien he admin.`
+      });
+    }
+
+    res.json({
+      message: 'Chào mừng cậu trở lại!',
+      username: user.username,
+      role: user.role,
+      status: user.status,
+      violationCount: user.violationCount || 0
+    });
   } catch (error) {
     console.error('Loi dang nhap:', error);
     res.status(500).json({ message: 'Lỗi hệ thống khi đăng nhập.' });
   }
 });
 
+app.get('/api/forum/posts', async (req, res) => {
+  try {
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const category = req.query.category ? String(req.query.category).trim() : '';
+    const pageRaw = Number(req.query.page);
+    const limitRaw = Number(req.query.limit);
+
+    const filter = { isDeleted: false };
+
+    if (category) {
+      filter.category = category;
+    }
+
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ title: regex }, { content: regex }, { category: regex }, { author: regex }];
+    }
+
+    const usePaging = Number.isFinite(pageRaw) || Number.isFinite(limitRaw);
+
+    if (!usePaging) {
+      const posts = await ForumPost.find(filter).sort({ createdAt: -1 }).lean();
+      return res.json({ posts });
+    }
+
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 1;
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 50) : 10;
+    const skip = (page - 1) * limit;
+
+    const [posts, totalItems] = await Promise.all([
+      ForumPost.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      ForumPost.countDocuments(filter)
+    ]);
+
+    const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+    res.json({
+      posts,
+      pagination: {
+        page,
+        limit,
+        totalItems,
+        totalPages
+      }
+    });
+  } catch (error) {
+    console.error('Loi lay forum posts:', error);
+    res.status(500).json({ message: 'Không tải được bài viết diễn đàn.' });
+  }
+});
+
+app.post('/api/forum/posts', requireActiveUser, async (req, res) => {
+  try {
+    const { title, content, category } = req.body;
+
+    if (!title || !content || !category) {
+      return res.status(400).json({ message: 'Thiếu title, content hoặc category.' });
+    }
+
+    const created = await ForumPost.create({
+      author: req.currentUser.username,
+      title: title.trim(),
+      content: content.trim(),
+      category: category.trim()
+    });
+
+    res.status(201).json({ post: created });
+  } catch (error) {
+    console.error('Loi tao forum post:', error);
+    res.status(500).json({ message: 'Không tạo được bài viết.' });
+  }
+});
+
+app.get('/api/forum/comments', async (req, res) => {
+  try {
+    const filter = { isDeleted: false };
+    if (req.query.postId) {
+      filter.postId = req.query.postId;
+    }
+
+    const comments = await ForumComment.find(filter).sort({ createdAt: 1 }).lean();
+    res.json({ comments });
+  } catch (error) {
+    console.error('Loi lay forum comments:', error);
+    res.status(500).json({ message: 'Không tải được bình luận.' });
+  }
+});
+
+app.post('/api/forum/comments', requireActiveUser, async (req, res) => {
+  try {
+    const { postId, text } = req.body;
+
+    if (!postId || !text) {
+      return res.status(400).json({ message: 'Thiếu postId hoặc text.' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(postId)) {
+      return res.status(400).json({ message: 'postId không hợp lệ.' });
+    }
+
+    const postExists = await ForumPost.exists({ _id: postId });
+    if (!postExists) {
+      return res.status(404).json({ message: 'Bài viết không tồn tại.' });
+    }
+
+    const created = await ForumComment.create({
+      postId,
+      author: req.currentUser.username,
+      text: text.trim()
+    });
+
+    res.status(201).json({ comment: created });
+  } catch (error) {
+    console.error('Loi tao forum comment:', error);
+    res.status(500).json({ message: 'Không tạo được bình luận.' });
+  }
+});
+
 app.get('/api/users', requireAdmin, async (req, res) => {
   try {
-    const safeUsers = await User.find({}, { username: 1, role: 1, _id: 0 }).lean();
+    const safeUsers = await User.find(
+      {},
+      { username: 1, role: 1, status: 1, violationCount: 1, createdAt: 1, updatedAt: 1, _id: 0 }
+    )
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({ users: safeUsers });
   } catch (error) {
     console.error('Loi lay danh sach user:', error);
@@ -184,6 +659,403 @@ app.patch('/api/users/role', requireAdmin, async (req, res) => {
   } catch (error) {
     console.error('Loi cap nhat role:', error);
     res.status(500).json({ message: 'Không cập nhật được vai trò user.' });
+  }
+});
+
+app.patch('/api/users/status', requireAdmin, async (req, res) => {
+  try {
+    const { username, status } = req.body;
+
+    if (!username || !status) {
+      return res.status(400).json({ message: 'Thiếu username hoặc status.' });
+    }
+
+    if (!allowedStatuses.has(status)) {
+      return res.status(400).json({ message: 'Status không hợp lệ.' });
+    }
+
+    const user = await User.findOne({ username: username.trim() });
+    if (!user) {
+      return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+    }
+
+    user.status = status;
+    await user.save();
+    res.json({ message: 'Cập nhật trạng thái tài khoản thành công.' });
+  } catch (error) {
+    console.error('Loi cap nhat status:', error);
+    res.status(500).json({ message: 'Không cập nhật được trạng thái tài khoản.' });
+  }
+});
+
+app.delete('/api/users/:username', requireAdmin, async (req, res) => {
+  try {
+    const username = req.params.username?.trim();
+    const adminUsername = req.header('x-admin-user');
+
+    if (!username) {
+      return res.status(400).json({ message: 'Thiếu username cần xóa.' });
+    }
+
+    if (username === adminUsername) {
+      return res.status(400).json({ message: 'Không thể tự xóa tài khoản admin đang đăng nhập.' });
+    }
+
+    const deleted = await User.findOneAndDelete({ username });
+    if (!deleted) {
+      return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+    }
+
+    res.json({ message: `Đã xóa tài khoản ${username}.` });
+  } catch (error) {
+    console.error('Loi xoa user:', error);
+    res.status(500).json({ message: 'Không xóa được tài khoản.' });
+  }
+});
+
+app.get('/api/videos', async (req, res) => {
+  try {
+    const videos = await VideoLink.find({}, { category: 1, url: 1, addedBy: 1, createdAt: 1 })
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ videos });
+  } catch (error) {
+    console.error('Loi lay videos:', error);
+    res.status(500).json({ message: 'Không tải được danh sách video.' });
+  }
+});
+
+app.post('/api/videos', requireAdmin, async (req, res) => {
+  try {
+    const { category, url } = req.body;
+    const adminUsername = req.header('x-admin-user');
+
+    if (!category || !url) {
+      return res.status(400).json({ message: 'Thiếu category hoặc url.' });
+    }
+
+    if (!isValidYouTubeUrl(url)) {
+      return res.status(400).json({ message: 'Link YouTube không hợp lệ.' });
+    }
+
+    const embedUrl = toEmbedUrl(url);
+
+    const existingVideo = await VideoLink.findOne({ url: embedUrl }).lean();
+    if (existingVideo) {
+      return res.status(400).json({ message: 'Video đã tồn tại trong hệ thống.' });
+    }
+
+    const created = await VideoLink.create({
+      category: category.trim(),
+      url: embedUrl,
+      addedBy: adminUsername || 'admin'
+    });
+
+    res.status(201).json({
+      message: 'Đã thêm video YouTube thành công.',
+      video: {
+        _id: created._id,
+        category: created.category,
+        url: created.url,
+        addedBy: created.addedBy,
+        createdAt: created.createdAt
+      }
+    });
+  } catch (error) {
+    console.error('Loi them video:', error);
+    res.status(500).json({ message: 'Không thêm được video.' });
+  }
+});
+
+app.delete('/api/videos/:id', requireAdmin, async (req, res) => {
+  try {
+    const deleted = await VideoLink.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Không tìm thấy video để xóa.' });
+    }
+    res.json({ message: 'Đã xóa video thành công.' });
+  } catch (error) {
+    console.error('Loi xoa video:', error);
+    res.status(500).json({ message: 'Không xóa được video.' });
+  }
+});
+
+app.delete('/api/forum/posts/:id', requireActiveUser, async (req, res) => {
+  try {
+    const post = await ForumPost.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết.' });
+    }
+
+    const isOwner = post.author === req.currentUser.username;
+    const isAdmin = req.currentUser.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết này.' });
+    }
+
+    const deletedAt = new Date();
+    await ForumComment.updateMany(
+      { postId: post._id, isDeleted: false },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt,
+          deletedBy: req.currentUser.username,
+          deletionReason: 'post_deleted'
+        }
+      }
+    );
+    await ForumPost.updateOne(
+      { _id: post._id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt,
+          deletedBy: req.currentUser.username,
+          deletionReason: 'manual_delete'
+        }
+      }
+    );
+
+    res.json({ message: 'Đã xóa bài viết thành công.' });
+  } catch (error) {
+    console.error('Loi xoa forum post:', error);
+    res.status(500).json({ message: 'Không xóa được bài viết.' });
+  }
+});
+
+app.delete('/api/forum/comments/:id', requireActiveUser, async (req, res) => {
+  try {
+    const comment = await ForumComment.findById(req.params.id);
+    if (!comment) {
+      return res.status(404).json({ message: 'Không tìm thấy bình luận.' });
+    }
+
+    const isOwner = comment.author === req.currentUser.username;
+    const isAdmin = req.currentUser.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa bình luận này.' });
+    }
+
+    await ForumComment.updateOne(
+      { _id: comment._id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: req.currentUser.username,
+          deletionReason: 'manual_delete'
+        }
+      }
+    );
+    res.json({ message: 'Đã xóa bình luận thành công.' });
+  } catch (error) {
+    console.error('Loi xoa forum comment:', error);
+    res.status(500).json({ message: 'Không xóa được bình luận.' });
+  }
+});
+
+app.post('/api/moderation/report', async (req, res) => {
+  try {
+    const { targetType, targetId, targetAuthor, content, reporter } = req.body;
+
+    if (!targetType || !targetId || !content || !reporter) {
+      return res.status(400).json({ message: 'Thiếu dữ liệu report.' });
+    }
+
+    if (!['post', 'comment'].includes(targetType)) {
+      return res.status(400).json({ message: 'targetType không hợp lệ.' });
+    }
+
+    const moderation = await evaluateModeration(content.trim());
+    const report = await ModerationReport.create({
+      targetType,
+      targetId: String(targetId),
+      targetAuthor: targetAuthor ? String(targetAuthor).trim() : '',
+      content: content.trim(),
+      reporter: String(reporter).trim(),
+      decision: moderation.decision,
+      reason: moderation.reason,
+      confidence: moderation.confidence
+    });
+
+    if (moderation.decision === 'delete') {
+      const hasValidObjectId = mongoose.Types.ObjectId.isValid(targetId);
+      if (targetType === 'post') {
+        if (hasValidObjectId) {
+          const deletedAt = new Date();
+          await ForumComment.updateMany(
+            { postId: targetId, isDeleted: false },
+            {
+              $set: {
+                isDeleted: true,
+                deletedAt,
+                deletedBy: 'ai_moderation',
+                deletionReason: 'ai_moderation'
+              }
+            }
+          );
+          await ForumPost.updateOne(
+            { _id: targetId },
+            {
+              $set: {
+                isDeleted: true,
+                deletedAt,
+                deletedBy: 'ai_moderation',
+                deletionReason: 'ai_moderation'
+              }
+            }
+          );
+        }
+      } else {
+        if (hasValidObjectId) {
+          await ForumComment.updateOne(
+            { _id: targetId },
+            {
+              $set: {
+                isDeleted: true,
+                deletedAt: new Date(),
+                deletedBy: 'ai_moderation',
+                deletionReason: 'ai_moderation'
+              }
+            }
+          );
+        }
+      }
+    }
+
+    let accountStatus = null;
+    let violationCount = 0;
+
+    if (moderation.decision === 'delete' && targetAuthor) {
+      const violatingUser = await User.findOne({ username: String(targetAuthor).trim() });
+      if (violatingUser) {
+        violatingUser.violationCount = (violatingUser.violationCount || 0) + 1;
+        violatingUser.lastViolationAt = new Date();
+
+        if (violatingUser.violationCount >= 3 && violatingUser.status === 'active') {
+          violatingUser.status = 'suspended';
+        }
+
+        await violatingUser.save();
+        accountStatus = violatingUser.status;
+        violationCount = violatingUser.violationCount;
+      }
+    }
+
+    res.json({
+      message: moderation.decision === 'delete' ? 'Nội dung vi phạm đã bị gỡ.' : 'Nội dung không vi phạm, giữ lại.',
+      shouldDelete: moderation.decision === 'delete',
+      reason: moderation.reason,
+      confidence: moderation.confidence,
+      reportId: report._id,
+      accountStatus,
+      violationCount
+    });
+  } catch (error) {
+    console.error('Loi moderation report:', error);
+    res.status(500).json({ message: 'Không xử lý được báo cáo nội dung.' });
+  }
+});
+
+app.get('/api/moderation/reports', requireAdmin, async (req, res) => {
+  try {
+    const reports = await ModerationReport.find({})
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ reports });
+  } catch (error) {
+    console.error('Loi lay moderation reports:', error);
+    res.status(500).json({ message: 'Không tải được lịch sử kiểm duyệt.' });
+  }
+});
+
+app.get('/api/forum/deleted/posts', requireAdmin, async (req, res) => {
+  try {
+    const reason = req.query.reason ? String(req.query.reason).trim() : '';
+    const filter = { isDeleted: true };
+
+    if (reason && reason !== 'all') {
+      filter.deletionReason = reason;
+    }
+
+    const posts = await ForumPost.find(filter).sort({ deletedAt: -1 }).limit(100).lean();
+    res.json({ posts });
+  } catch (error) {
+    console.error('Loi lay deleted posts:', error);
+    res.status(500).json({ message: 'Không tải được danh sách bài đã xóa.' });
+  }
+});
+
+app.get('/api/forum/deleted/comments', requireAdmin, async (req, res) => {
+  try {
+    const reason = req.query.reason ? String(req.query.reason).trim() : '';
+    const filter = { isDeleted: true };
+
+    if (reason && reason !== 'all') {
+      filter.deletionReason = reason;
+    }
+
+    const comments = await ForumComment.find(filter).sort({ deletedAt: -1 }).limit(200).lean();
+    res.json({ comments });
+  } catch (error) {
+    console.error('Loi lay deleted comments:', error);
+    res.status(500).json({ message: 'Không tải được danh sách bình luận đã xóa.' });
+  }
+});
+
+app.patch('/api/forum/posts/:id/restore', requireAdmin, async (req, res) => {
+  try {
+    const post = await ForumPost.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết.' });
+    }
+
+    post.isDeleted = false;
+    post.deletedAt = null;
+    post.deletedBy = null;
+    post.deletionReason = null;
+    await post.save();
+
+    await ForumComment.updateMany(
+      { postId: post._id, deletionReason: 'post_deleted' },
+      {
+        $set: {
+          isDeleted: false,
+          deletedAt: null,
+          deletedBy: null,
+          deletionReason: null
+        }
+      }
+    );
+
+    res.json({ message: 'Đã khôi phục bài viết.' });
+  } catch (error) {
+    console.error('Loi restore post:', error);
+    res.status(500).json({ message: 'Không khôi phục được bài viết.' });
+  }
+});
+
+app.patch('/api/forum/comments/:id/restore', requireAdmin, async (req, res) => {
+  try {
+    const comment = await ForumComment.findById(req.params.id);
+    if (!comment) {
+      return res.status(404).json({ message: 'Không tìm thấy bình luận.' });
+    }
+
+    comment.isDeleted = false;
+    comment.deletedAt = null;
+    comment.deletedBy = null;
+    comment.deletionReason = null;
+    await comment.save();
+
+    res.json({ message: 'Đã khôi phục bình luận.' });
+  } catch (error) {
+    console.error('Loi restore comment:', error);
+    res.status(500).json({ message: 'Không khôi phục được bình luận.' });
   }
 });
 
@@ -234,6 +1106,8 @@ const startServer = async () => {
   try {
     await connectDatabase();
     await ensureAdminUser();
+    await seedDefaultVideoLinks();
+    await seedDefaultForumPosts();
     app.listen(PORT, () => console.log(`Server Backend đang chạy ở cổng ${PORT}`));
   } catch (error) {
     console.error('Khong the khoi dong server:', error);

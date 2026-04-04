@@ -7,6 +7,8 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.DEV ? 'http://localhost:5000' : 'https://kns-1.onrender.com')
 
+const FORUM_PAGE_SIZE = 6
+
 const categories = ['Võ thuật', 'Giao tiếp', 'Quản lý thời gian', 'Tài chính', 'Tư duy']
 
 const defaultForumPosts = [
@@ -26,18 +28,30 @@ const defaultForumPosts = [
   }
 ]
 
-const categoryVideos = {
+const defaultCategoryVideos = {
   'Võ thuật': [
-    'https://www.youtube.com/embed/5_9Q52gE1yI',
-    'https://www.youtube.com/embed/2X0p7k1G_L8'
+    { _id: 'default-vt-1', url: 'https://www.youtube.com/embed/5_9Q52gE1yI', addedBy: 'system' },
+    { _id: 'default-vt-2', url: 'https://www.youtube.com/embed/2X0p7k1G_L8', addedBy: 'system' }
   ],
   'Giao tiếp': [
-    'https://www.youtube.com/embed/HAnw168huqA',
-    'https://www.youtube.com/embed/t6zicFwR8jU'
+    { _id: 'default-gt-1', url: 'https://www.youtube.com/embed/HAnw168huqA', addedBy: 'system' },
+    { _id: 'default-gt-2', url: 'https://www.youtube.com/embed/t6zicFwR8jU', addedBy: 'system' }
   ],
-  'Quản lý thời gian': ['https://www.youtube.com/embed/iONDebHX9qk'],
-  'Tài chính': ['https://www.youtube.com/embed/4j2emwRkeEE'],
-  'Tư duy': ['https://www.youtube.com/embed/fD1512_XJEw']
+  'Quản lý thời gian': [{ _id: 'default-qltg-1', url: 'https://www.youtube.com/embed/iONDebHX9qk', addedBy: 'system' }],
+  'Tài chính': [{ _id: 'default-tc-1', url: 'https://www.youtube.com/embed/4j2emwRkeEE', addedBy: 'system' }],
+  'Tư duy': [{ _id: 'default-td-1', url: 'https://www.youtube.com/embed/fD1512_XJEw', addedBy: 'system' }]
+}
+
+const groupVideosByCategory = videos => {
+  const grouped = { ...defaultCategoryVideos }
+  ;(videos || []).forEach(video => {
+    const category = video.category || categories[0]
+    if (!grouped[category]) {
+      grouped[category] = []
+    }
+    grouped[category].push(video)
+  })
+  return grouped
 }
 
 const quizBank = {
@@ -119,6 +133,7 @@ function App() {
   const [isChatOpen, setIsChatOpen] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
+  const [forumPage, setForumPage] = useState(1)
   const [isAuthLoading, setIsAuthLoading] = useState(false)
 
   const handleAuth = async () => {
@@ -162,15 +177,9 @@ function App() {
   ])
   const [isLoading, setIsLoading] = useState(false)
 
-  const [forumPosts, setForumPosts] = useState(() => {
-    const savedPosts = localStorage.getItem('zmate_forum_posts')
-    return savedPosts ? JSON.parse(savedPosts) : defaultForumPosts
-  })
+  const [forumPosts, setForumPosts] = useState([])
   const [newPost, setNewPost] = useState({ title: '', content: '', category: 'Võ thuật' })
-  const [commentsByPost, setCommentsByPost] = useState(() => {
-    const savedComments = localStorage.getItem('zmate_post_comments')
-    return savedComments ? JSON.parse(savedComments) : {}
-  })
+  const [commentsByPost, setCommentsByPost] = useState({})
   const [commentDrafts, setCommentDrafts] = useState({})
   const [pointsByUser, setPointsByUser] = useState(() => {
     const savedPoints = localStorage.getItem('zmate_points_by_user')
@@ -188,14 +197,15 @@ function App() {
   const [quizFeedback, setQuizFeedback] = useState('')
   const [managedUsers, setManagedUsers] = useState([])
   const [isLoadingUsers, setIsLoadingUsers] = useState(false)
-
-  useEffect(() => {
-    localStorage.setItem('zmate_forum_posts', JSON.stringify(forumPosts))
-  }, [forumPosts])
-
-  useEffect(() => {
-    localStorage.setItem('zmate_post_comments', JSON.stringify(commentsByPost))
-  }, [commentsByPost])
+  const [categoryVideos, setCategoryVideos] = useState(defaultCategoryVideos)
+  const [newVideoData, setNewVideoData] = useState({ category: categories[0], url: '' })
+  const [moderationReports, setModerationReports] = useState([])
+  const [isLoadingReports, setIsLoadingReports] = useState(false)
+  const [deletedPosts, setDeletedPosts] = useState([])
+  const [isLoadingDeletedPosts, setIsLoadingDeletedPosts] = useState(false)
+  const [deletedComments, setDeletedComments] = useState([])
+  const [isLoadingDeletedComments, setIsLoadingDeletedComments] = useState(false)
+  const [deletedReasonFilter, setDeletedReasonFilter] = useState('all')
 
   useEffect(() => {
     localStorage.setItem('zmate_points_by_user', JSON.stringify(pointsByUser))
@@ -214,6 +224,16 @@ function App() {
     setQuizFeedback('')
   }, [selectedCategory])
 
+  useEffect(() => {
+    setForumPage(1)
+  }, [searchTerm])
+
+  useEffect(() => {
+    if (forumPage > forumTotalPages) {
+      setForumPage(forumTotalPages)
+    }
+  }, [forumPage, forumTotalPages])
+
   const filteredForumPosts = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase()
     if (!keyword) {
@@ -227,6 +247,51 @@ function App() {
         post.category.toLowerCase().includes(keyword)
     )
   }, [forumPosts, searchTerm])
+
+  const forumTotalPages = useMemo(() => {
+    return Math.max(1, Math.ceil(filteredForumPosts.length / FORUM_PAGE_SIZE))
+  }, [filteredForumPosts.length])
+
+  const paginatedForumPosts = useMemo(() => {
+    const start = (forumPage - 1) * FORUM_PAGE_SIZE
+    return filteredForumPosts.slice(start, start + FORUM_PAGE_SIZE)
+  }, [filteredForumPosts, forumPage])
+
+  const fetchForumData = useCallback(async () => {
+    try {
+      const [postsResponse, commentsResponse] = await Promise.all([
+        axios.get(`${API_BASE_URL}/api/forum/posts`),
+        axios.get(`${API_BASE_URL}/api/forum/comments`)
+      ])
+
+      const normalizedPosts = (postsResponse.data.posts || []).map(post => ({
+        id: post._id,
+        author: post.author,
+        category: post.category,
+        title: post.title,
+        content: post.content
+      }))
+
+      const groupedComments = (commentsResponse.data.comments || []).reduce((acc, comment) => {
+        const postId = String(comment.postId)
+        if (!acc[postId]) {
+          acc[postId] = []
+        }
+        acc[postId].push({
+          id: comment._id,
+          author: comment.author,
+          text: comment.text
+        })
+        return acc
+      }, {})
+
+      setForumPosts(normalizedPosts)
+      setCommentsByPost(groupedComments)
+    } catch {
+      setForumPosts(defaultForumPosts)
+      setCommentsByPost({})
+    }
+  }, [])
 
   const sendMessage = async () => {
     if (!input.trim()) return
@@ -268,7 +333,7 @@ function App() {
     alert(`+${amount} điểm: ${reason}`)
   }
 
-  const handlePostSubmit = (overrideCategory = null) => {
+  const handlePostSubmit = async (overrideCategory = null) => {
     if (!ensureAuthenticated('đăng bài')) {
       return
     }
@@ -280,20 +345,39 @@ function App() {
 
     const postCategory = overrideCategory || newPost.category
 
-    setForumPosts(prevPosts => [
-      {
-        id: Date.now(),
-        author: currentUser,
-        title: newPost.title.trim(),
-        content: newPost.content.trim(),
-        category: postCategory
-      },
-      ...prevPosts
-    ])
-    setNewPost({ title: '', content: '', category: categories[0] })
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/forum/posts`,
+        {
+          title: newPost.title.trim(),
+          content: newPost.content.trim(),
+          category: postCategory
+        },
+        {
+          headers: {
+            'x-user': currentUser
+          }
+        }
+      )
+
+      const createdPost = response.data.post
+      setForumPosts(prevPosts => [
+        {
+          id: createdPost._id,
+          author: createdPost.author,
+          title: createdPost.title,
+          content: createdPost.content,
+          category: createdPost.category
+        },
+        ...prevPosts
+      ])
+      setNewPost({ title: '', content: '', category: categories[0] })
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không đăng được bài viết.')
+    }
   }
 
-  const handleAddComment = postId => {
+  const handleAddComment = async postId => {
     if (!ensureAuthenticated('bình luận')) {
       return
     }
@@ -304,22 +388,41 @@ function App() {
       return
     }
 
-    setCommentsByPost(prev => ({
-      ...prev,
-      [postId]: [
-        ...(prev[postId] || []),
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/forum/comments`,
         {
-          id: Date.now(),
-          author: currentUser,
+          postId,
           text: draft
+        },
+        {
+          headers: {
+            'x-user': currentUser
+          }
         }
-      ]
-    }))
+      )
 
-    setCommentDrafts(prev => ({
-      ...prev,
-      [postId]: ''
-    }))
+      const createdComment = response.data.comment
+
+      setCommentsByPost(prev => ({
+        ...prev,
+        [postId]: [
+          ...(prev[postId] || []),
+          {
+            id: createdComment._id,
+            author: createdComment.author,
+            text: createdComment.text
+          }
+        ]
+      }))
+
+      setCommentDrafts(prev => ({
+        ...prev,
+        [postId]: ''
+      }))
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không gửi được bình luận.')
+    }
   }
 
   const handleVideoEnded = (category, url, index) => {
@@ -405,6 +508,81 @@ function App() {
     }
   }, [currentRole, currentUser])
 
+  const fetchVideos = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/videos`)
+      setCategoryVideos(groupVideosByCategory(response.data.videos || []))
+    } catch {
+      setCategoryVideos(defaultCategoryVideos)
+    }
+  }, [])
+
+  const fetchModerationReports = useCallback(async () => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    setIsLoadingReports(true)
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/moderation/reports`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+      setModerationReports(response.data.reports || [])
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không tải được lịch sử kiểm duyệt.')
+    } finally {
+      setIsLoadingReports(false)
+    }
+  }, [currentRole, currentUser])
+
+  const fetchDeletedPosts = useCallback(async () => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    setIsLoadingDeletedPosts(true)
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/forum/deleted/posts`, {
+        params: {
+          reason: deletedReasonFilter
+        },
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+      setDeletedPosts(response.data.posts || [])
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không tải được danh sách bài đã ẩn.')
+    } finally {
+      setIsLoadingDeletedPosts(false)
+    }
+  }, [currentRole, currentUser, deletedReasonFilter])
+
+  const fetchDeletedComments = useCallback(async () => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    setIsLoadingDeletedComments(true)
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/forum/deleted/comments`, {
+        params: {
+          reason: deletedReasonFilter
+        },
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+      setDeletedComments(response.data.comments || [])
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không tải được danh sách bình luận đã ẩn.')
+    } finally {
+      setIsLoadingDeletedComments(false)
+    }
+  }, [currentRole, currentUser, deletedReasonFilter])
+
   const handleRoleChange = async (username, role) => {
     if (!currentUser || currentRole !== 'admin') {
       return
@@ -427,6 +605,205 @@ function App() {
     }
   }
 
+  const handleStatusChange = async (username, status) => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    try {
+      const response = await axios.patch(
+        `${API_BASE_URL}/api/users/status`,
+        { username, status },
+        {
+          headers: {
+            'x-admin-user': currentUser
+          }
+        }
+      )
+      alert(response.data.message)
+      fetchManagedUsers()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không cập nhật được trạng thái tài khoản.')
+    }
+  }
+
+  const handleDeleteUser = async username => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm(`Cậu có chắc muốn xóa tài khoản ${username}?`)) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/users/${encodeURIComponent(username)}`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+      alert(response.data.message)
+      fetchManagedUsers()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa được tài khoản.')
+    }
+  }
+
+  const handleAddVideo = async () => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!newVideoData.url.trim()) {
+      alert('Cậu nhập link YouTube trước nhé.')
+      return
+    }
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/videos`,
+        {
+          category: newVideoData.category,
+          url: newVideoData.url.trim()
+        },
+        {
+          headers: {
+            'x-admin-user': currentUser
+          }
+        }
+      )
+      alert(response.data.message)
+      setNewVideoData({ category: newVideoData.category, url: '' })
+      fetchVideos()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không thêm được video.')
+    }
+  }
+
+  const handleDeleteVideo = async videoId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    if (!window.confirm('Cậu có chắc muốn xóa video này?')) {
+      return
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/api/videos/${videoId}`, {
+        headers: {
+          'x-admin-user': currentUser
+        }
+      })
+      alert(response.data.message)
+      fetchVideos()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không xóa được video.')
+    }
+  }
+
+  const handleRestorePost = async postId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    try {
+      const response = await axios.patch(
+        `${API_BASE_URL}/api/forum/posts/${postId}/restore`,
+        {},
+        {
+          headers: {
+            'x-admin-user': currentUser
+          }
+        }
+      )
+
+      alert(response.data.message || 'Đã khôi phục bài viết.')
+      fetchDeletedPosts()
+      fetchDeletedComments()
+      fetchForumData()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không khôi phục được bài viết.')
+    }
+  }
+
+  const handleRestoreComment = async commentId => {
+    if (!currentUser || currentRole !== 'admin') {
+      return
+    }
+
+    try {
+      const response = await axios.patch(
+        `${API_BASE_URL}/api/forum/comments/${commentId}/restore`,
+        {},
+        {
+          headers: {
+            'x-admin-user': currentUser
+          }
+        }
+      )
+
+      alert(response.data.message || 'Đã khôi phục bình luận.')
+      fetchDeletedComments()
+      fetchForumData()
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không khôi phục được bình luận.')
+    }
+  }
+
+  const handleReportContent = async ({ targetType, targetId, targetAuthor, content }) => {
+    if (!ensureAuthenticated('báo cáo nội dung')) {
+      return
+    }
+
+    try {
+      const response = await axios.post(`${API_BASE_URL}/api/moderation/report`, {
+        targetType,
+        targetId: String(targetId),
+        targetAuthor,
+        content,
+        reporter: currentUser
+      })
+
+      const payload = response.data || {}
+
+      if (payload.shouldDelete) {
+        if (targetType === 'post') {
+          setForumPosts(prev => prev.filter(post => String(post.id) !== String(targetId)))
+          setCommentsByPost(prev => {
+            const clone = { ...prev }
+            delete clone[String(targetId)]
+            return clone
+          })
+        } else {
+          setCommentsByPost(prev => {
+            const next = { ...prev }
+            Object.keys(next).forEach(postId => {
+              next[postId] = (next[postId] || []).filter(comment => String(comment.id) !== String(targetId))
+            })
+            return next
+          })
+        }
+      }
+
+      const moderationText = payload.reason ? `Lý do: ${payload.reason}` : 'Đã xử lý báo cáo.'
+      const accountText =
+        payload.accountStatus && targetAuthor
+          ? ` Tài khoản ${targetAuthor}: ${payload.accountStatus} (${payload.violationCount || 0} lỗi).`
+          : ''
+      alert(`${payload.message || 'Đã gửi report.'} ${moderationText}${accountText}`)
+
+      if (currentRole === 'admin' && activeTab === 'manage') {
+        fetchManagedUsers()
+        fetchModerationReports()
+        fetchDeletedPosts()
+        fetchDeletedComments()
+      }
+    } catch (error) {
+      alert(error.response?.data?.message || 'Không gửi được report.')
+    }
+  }
+
   const handleLogout = () => {
     setCurrentUser(null)
     setCurrentRole('user')
@@ -441,10 +818,28 @@ function App() {
   }
 
   useEffect(() => {
+    fetchVideos()
+  }, [fetchVideos])
+
+  useEffect(() => {
+    fetchForumData()
+  }, [fetchForumData])
+
+  useEffect(() => {
     if (activeTab === 'manage' && currentRole === 'admin') {
       fetchManagedUsers()
+      fetchModerationReports()
+      fetchDeletedPosts()
+      fetchDeletedComments()
     }
-  }, [activeTab, currentRole, fetchManagedUsers])
+  }, [
+    activeTab,
+    currentRole,
+    fetchManagedUsers,
+    fetchModerationReports,
+    fetchDeletedPosts,
+    fetchDeletedComments
+  ])
 
   const postsBySelectedCategory = useMemo(() => {
     if (!selectedCategory) {
@@ -687,10 +1082,10 @@ function App() {
                       <div className="video-section">
                         <h3>Bài giảng video</h3>
                         <div className="video-grid">
-                          {(categoryVideos[selectedCategory] || []).map((url, index) => (
-                            <div key={url} className="video-card">
+                          {(categoryVideos[selectedCategory] || []).map((video, index) => (
+                            <div key={video._id || `${video.url}-${index}`} className="video-card">
                               <YouTube
-                                videoId={getYouTubeVideoId(url)}
+                                videoId={getYouTubeVideoId(video.url)}
                                 title={`Video bài giảng ${selectedCategory} ${index + 1}`}
                                 className="video-frame-wrap"
                                 iframeClassName="video-frame"
@@ -699,13 +1094,22 @@ function App() {
                                   height: '220',
                                   playerVars: { modestbranding: 1, rel: 0 }
                                 }}
-                                onEnd={() => handleVideoEnded(selectedCategory, url, index)}
+                                onEnd={() => handleVideoEnded(selectedCategory, video.url, index)}
                               />
                               <p className="video-note">
-                                {currentUser && watchedVideosByUser[currentUser]?.[`${selectedCategory}-${index}-${url}`]
+                                {currentUser && watchedVideosByUser[currentUser]?.[`${selectedCategory}-${index}-${video.url}`]
                                   ? 'Đã xem hết video này và nhận +10 điểm.'
                                   : 'Hệ thống chỉ cộng điểm khi video chạy hết đến cuối (+10 điểm).'}
                               </p>
+                              {currentRole === 'admin' && (
+                                <button
+                                  className="btn-danger"
+                                  onClick={() => handleDeleteVideo(video._id)}
+                                  disabled={!video._id || String(video._id).startsWith('default-')}
+                                >
+                                  Xóa video
+                                </button>
+                              )}
                             </div>
                           ))}
                           {!(categoryVideos[selectedCategory]) && <p>Chưa có video nào cho mục này.</p>}
@@ -820,8 +1224,8 @@ function App() {
                   />
                 </div>
 
-                {filteredForumPosts.length ? (
-                  filteredForumPosts.map(post => (
+                {paginatedForumPosts.length ? (
+                  paginatedForumPosts.map(post => (
                     <div key={post.id} className="post-card">
                       <div className="post-header">
                         <span className="post-category">{post.category}</span>
@@ -829,6 +1233,19 @@ function App() {
                       </div>
                       <h4>{post.title}</h4>
                       <p>{post.content}</p>
+                      <button
+                        className="btn-report"
+                        onClick={() =>
+                          handleReportContent({
+                            targetType: 'post',
+                            targetId: post.id,
+                            targetAuthor: post.author,
+                            content: `${post.title}. ${post.content}`
+                          })
+                        }
+                      >
+                        Báo cáo bài viết
+                      </button>
 
                       <div className="comment-block">
                         <h5>Bình luận ({(commentsByPost[post.id] || []).length})</h5>
@@ -837,6 +1254,19 @@ function App() {
                             (commentsByPost[post.id] || []).map(comment => (
                               <div key={comment.id} className="comment-item">
                                 <strong>{comment.author}:</strong> <span>{comment.text}</span>
+                                <button
+                                  className="btn-report"
+                                  onClick={() =>
+                                    handleReportContent({
+                                      targetType: 'comment',
+                                      targetId: comment.id,
+                                      targetAuthor: comment.author,
+                                      content: comment.text
+                                    })
+                                  }
+                                >
+                                  Báo cáo
+                                </button>
                               </div>
                             ))
                           ) : (
@@ -869,6 +1299,26 @@ function App() {
                     <p>Thử đổi từ khóa tìm kiếm hoặc đăng một chủ đề mới nhé.</p>
                   </div>
                 )}
+
+                {filteredForumPosts.length > 0 && (
+                  <div className="forum-pagination">
+                    <button
+                      className="btn-login"
+                      onClick={() => setForumPage(prev => Math.max(1, prev - 1))}
+                      disabled={forumPage <= 1}
+                    >
+                      Trang trước
+                    </button>
+                    <span>Trang {forumPage}/{forumTotalPages}</span>
+                    <button
+                      className="btn-login"
+                      onClick={() => setForumPage(prev => Math.min(forumTotalPages, prev + 1))}
+                      disabled={forumPage >= forumTotalPages}
+                    >
+                      Trang sau
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -879,9 +1329,56 @@ function App() {
             <div className="management-board">
               <div className="forum-head">
                 <h3>Quản lý người dùng</h3>
-                <button className="btn-post" onClick={fetchManagedUsers} disabled={isLoadingUsers}>
-                  {isLoadingUsers ? 'Đang tải...' : 'Tải lại'}
-                </button>
+                <div className="management-actions">
+                  <button className="btn-post" onClick={fetchManagedUsers} disabled={isLoadingUsers}>
+                    {isLoadingUsers ? 'Đang tải...' : 'Tải lại user'}
+                  </button>
+                  <button className="btn-post" onClick={fetchModerationReports} disabled={isLoadingReports}>
+                    {isLoadingReports ? 'Đang tải...' : 'Tải lại report'}
+                  </button>
+                  <button className="btn-post" onClick={fetchDeletedPosts} disabled={isLoadingDeletedPosts}>
+                    {isLoadingDeletedPosts ? 'Đang tải...' : 'Tải lại bài ẩn'}
+                  </button>
+                  <button className="btn-post" onClick={fetchDeletedComments} disabled={isLoadingDeletedComments}>
+                    {isLoadingDeletedComments ? 'Đang tải...' : 'Tải lại bình luận ẩn'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="management-card">
+                <h4>Lọc nội dung bị ẩn theo lý do</h4>
+                <div className="management-actions">
+                  <select
+                    value={deletedReasonFilter}
+                    onChange={e => setDeletedReasonFilter(e.target.value)}
+                  >
+                    <option value="all">Tất cả</option>
+                    <option value="ai_moderation">AI kiểm duyệt</option>
+                    <option value="manual_delete">Xóa thủ công</option>
+                    <option value="post_deleted">Bị ẩn theo bài viết</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="management-card">
+                <h4>Admin thêm video YouTube theo danh mục</h4>
+                <div className="video-admin-form">
+                  <select
+                    value={newVideoData.category}
+                    onChange={e => setNewVideoData(prev => ({ ...prev, category: e.target.value }))}
+                  >
+                    {categories.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Dán link YouTube (watch, youtu.be, hoặc embed)"
+                    value={newVideoData.url}
+                    onChange={e => setNewVideoData(prev => ({ ...prev, url: e.target.value }))}
+                  />
+                  <button className="btn-post" onClick={handleAddVideo}>Thêm video</button>
+                </div>
               </div>
 
               <div className="management-list">
@@ -891,16 +1388,38 @@ function App() {
                       <div>
                         <strong>{user.username}</strong>
                         <p>Vai trò hiện tại: {user.role}</p>
+                        <p>Trạng thái: {user.status || 'active'}</p>
+                        <p>Số lỗi bị bắt: {user.violationCount || 0}</p>
                       </div>
 
-                      <select
-                        value={user.role}
-                        onChange={e => handleRoleChange(user.username, e.target.value)}
-                        disabled={user.username === currentUser}
-                      >
-                        <option value="user">user</option>
-                        <option value="admin">admin</option>
-                      </select>
+                      <div className="user-admin-actions">
+                        <select
+                          value={user.role}
+                          onChange={e => handleRoleChange(user.username, e.target.value)}
+                          disabled={user.username === currentUser}
+                        >
+                          <option value="user">user</option>
+                          <option value="admin">admin</option>
+                        </select>
+
+                        <select
+                          value={user.status || 'active'}
+                          onChange={e => handleStatusChange(user.username, e.target.value)}
+                          disabled={user.username === currentUser}
+                        >
+                          <option value="active">active</option>
+                          <option value="suspended">suspended</option>
+                          <option value="banned">banned</option>
+                        </select>
+
+                        <button
+                          className="btn-danger"
+                          onClick={() => handleDeleteUser(user.username)}
+                          disabled={user.username === currentUser}
+                        >
+                          Xóa tài khoản
+                        </button>
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -908,6 +1427,70 @@ function App() {
                     <h4>Chưa có dữ liệu user</h4>
                     <p>Đăng nhập bằng tài khoản admin để tải danh sách.</p>
                   </div>
+                )}
+              </div>
+
+              <div className="management-card">
+                <h4>Lịch sử AI kiểm duyệt report</h4>
+                {moderationReports.length ? (
+                  <div className="report-list">
+                    {moderationReports.map(report => (
+                      <div key={report._id} className="report-item">
+                        <p>
+                          <strong>{report.targetType}</strong> · {report.targetAuthor || 'Không rõ tác giả'} · {report.decision}
+                        </p>
+                        <p>Nội dung: {report.content}</p>
+                        <p>Lý do: {report.reason || 'Không có'}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p>Chưa có report nào.</p>
+                )}
+              </div>
+
+              <div className="management-card">
+                <h4>Bài viết đã bị ẩn (soft-delete)</h4>
+                {deletedPosts.length ? (
+                  <div className="report-list">
+                    {deletedPosts.map(post => (
+                      <div key={post._id} className="report-item">
+                        <p>
+                          <strong>{post.title}</strong> · {post.author} · {post.category}
+                        </p>
+                        <p>Lý do ẩn: {post.deletionReason || 'Không rõ'}</p>
+                        <p>Ẩn bởi: {post.deletedBy || 'Không rõ'} · Lúc: {post.deletedAt ? new Date(post.deletedAt).toLocaleString('vi-VN') : 'Không rõ'}</p>
+                        <button className="btn-post" onClick={() => handleRestorePost(post._id)}>
+                          Khôi phục bài viết
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p>Chưa có bài nào bị ẩn.</p>
+                )}
+              </div>
+
+              <div className="management-card">
+                <h4>Bình luận đã bị ẩn (soft-delete)</h4>
+                {deletedComments.length ? (
+                  <div className="report-list">
+                    {deletedComments.map(comment => (
+                      <div key={comment._id} className="report-item">
+                        <p>
+                          <strong>{comment.author}</strong> · Post: {String(comment.postId)}
+                        </p>
+                        <p>Nội dung: {comment.text}</p>
+                        <p>Lý do ẩn: {comment.deletionReason || 'Không rõ'}</p>
+                        <p>Ẩn bởi: {comment.deletedBy || 'Không rõ'} · Lúc: {comment.deletedAt ? new Date(comment.deletedAt).toLocaleString('vi-VN') : 'Không rõ'}</p>
+                        <button className="btn-post" onClick={() => handleRestoreComment(comment._id)}>
+                          Khôi phục bình luận
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p>Chưa có bình luận nào bị ẩn.</p>
                 )}
               </div>
             </div>
