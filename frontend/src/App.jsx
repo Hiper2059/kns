@@ -120,6 +120,13 @@ const getYouTubeVideoId = url => {
   return id
 }
 
+const normalizeText = value =>
+  String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+
 function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
@@ -172,7 +179,8 @@ function App() {
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Chào cậu! Mình là Z-Mate. Mình hỗ trợ kỹ năng sống, hướng dẫn dùng website và chỉ dẫn học tập nhé.'
+      text:
+        'Chào cậu! Mình là Z-Mate. Cậu có thể hỏi kiểu như: "vào diễn đàn", "mở bài giảng giao tiếp", "đăng nhập". Mình sẽ hiện nút để cậu bấm trực tiếp.'
     }
   ])
   const [isLoading, setIsLoading] = useState(false)
@@ -293,19 +301,140 @@ function App() {
     }
   }, [])
 
+  const getChatActionSuggestions = userText => {
+    const normalizedInput = normalizeText(userText)
+    const suggestions = []
+
+    const addSuggestion = action => {
+      if (!suggestions.find(item => item.id === action.id)) {
+        suggestions.push(action)
+      }
+    }
+
+    if (
+      normalizedInput.includes('dang nhap') ||
+      normalizedInput.includes('login') ||
+      normalizedInput.includes('tai khoan')
+    ) {
+      addSuggestion({ id: 'login', label: 'Đăng nhập' })
+      addSuggestion({ id: 'register', label: 'Đăng ký' })
+    }
+
+    if (
+      normalizedInput.includes('dien dan') ||
+      normalizedInput.includes('forum') ||
+      normalizedInput.includes('thao luan') ||
+      normalizedInput.includes('dang bai') ||
+      normalizedInput.includes('binh luan')
+    ) {
+      addSuggestion({ id: 'go-forum', label: 'Mở Diễn đàn' })
+    }
+
+    if (
+      normalizedInput.includes('trang chu') ||
+      normalizedInput.includes('tong quan') ||
+      normalizedInput.includes('xep hang') ||
+      normalizedInput.includes('rank')
+    ) {
+      addSuggestion({ id: 'go-home', label: 'Về Trang chủ' })
+      addSuggestion({ id: 'go-overview', label: 'Mở Tổng quan' })
+    }
+
+    if (
+      normalizedInput.includes('video') ||
+      normalizedInput.includes('bai giang') ||
+      normalizedInput.includes('hoc') ||
+      normalizedInput.includes('ky nang')
+    ) {
+      categories.forEach(category => {
+        addSuggestion({ id: `open-category:${category}`, label: `Học ${category}` })
+      })
+    }
+
+    categories.forEach(category => {
+      const normalizedCategory = normalizeText(category)
+      if (normalizedInput.includes(normalizedCategory)) {
+        addSuggestion({ id: `open-category:${category}`, label: `Mở ${category}` })
+      }
+    })
+
+    if (!suggestions.length) {
+      addSuggestion({ id: 'go-home', label: 'Trang chủ' })
+      addSuggestion({ id: 'go-forum', label: 'Diễn đàn' })
+      addSuggestion({ id: 'login', label: 'Đăng nhập' })
+    }
+
+    return suggestions.slice(0, 5)
+  }
+
+  const handleChatAction = actionId => {
+    if (actionId === 'go-home') {
+      setActiveTab('home')
+      return
+    }
+
+    if (actionId === 'go-overview') {
+      setActiveTab('home')
+      setSelectedCategory(null)
+      return
+    }
+
+    if (actionId === 'go-forum') {
+      setActiveTab('forum')
+      setSelectedCategory(null)
+      return
+    }
+
+    if (actionId === 'login') {
+      setIsAuthOpen(true)
+      setAuthMode('login')
+      return
+    }
+
+    if (actionId === 'register') {
+      setIsAuthOpen(true)
+      setAuthMode('register')
+      return
+    }
+
+    if (actionId.startsWith('open-category:')) {
+      const category = actionId.split(':')[1]
+      if (category && categories.includes(category)) {
+        setActiveTab('home')
+        setSelectedCategory(category)
+      }
+    }
+  }
+
   const sendMessage = async () => {
     if (!input.trim()) return
 
-    const newMessages = [...messages, { sender: 'user', text: input }]
+    const userText = input.trim()
+    const newMessages = [...messages, { sender: 'user', text: userText }]
     setMessages(newMessages)
     setInput('')
     setIsLoading(true)
+    const actionSuggestions = getChatActionSuggestions(userText)
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/api/chat`, { message: input })
-      setMessages([...newMessages, { sender: 'bot', text: response.data.reply }])
+      const response = await axios.post(`${API_BASE_URL}/api/chat`, { message: userText })
+      setMessages([
+        ...newMessages,
+        {
+          sender: 'bot',
+          text: `${response.data.reply}\n\nCậu có thể bấm nhanh các chức năng bên dưới:`,
+          actions: actionSuggestions
+        }
+      ])
     } catch {
-      setMessages([...newMessages, { sender: 'bot', text: 'Z-Mate buồn ngủ rồi, kết nối bị lỗi nha!' }])
+      setMessages([
+        ...newMessages,
+        {
+          sender: 'bot',
+          text: 'Z-Mate buồn ngủ rồi, kết nối bị lỗi nha! Mình vẫn để sẵn nút chức năng để cậu thao tác nhanh nè:',
+          actions: actionSuggestions
+        }
+      ])
     }
     setIsLoading(false)
   }
@@ -1677,6 +1806,19 @@ function App() {
             {messages.map((msg, index) => (
               <div key={index} className={`message ${msg.sender}`}>
                 <p>{msg.text}</p>
+                {Array.isArray(msg.actions) && msg.actions.length > 0 && (
+                  <div className="chat-actions">
+                    {msg.actions.map(action => (
+                      <button
+                        key={`${index}-${action.id}`}
+                        className="chat-action-btn"
+                        onClick={() => handleChatAction(action.id)}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {isLoading && <p className="message bot">Z-Mate đang gõ...</p>}

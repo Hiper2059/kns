@@ -796,6 +796,28 @@
   color: #16463f;
 }
 
+.chat-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-action-btn {
+  border: 1px solid #ffd8c6;
+  background: #fff;
+  color: #a83f20;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-action-btn:hover {
+  background: #fff3eb;
+}
+
 .input-area {
   display: flex;
   gap: 8px;
@@ -972,5 +994,10 @@
   .chat-toggle-btn {
     right: 12px;
     bottom: 12px;
+  }
+
+  .chat-action-btn {
+    width: 100%;
+    text-align: center;
   }
 }
