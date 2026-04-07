@@ -180,7 +180,7 @@ function App() {
     {
       sender: 'bot',
       text:
-        'Chào cậu! Mình là Z-Mate. Cậu có thể hỏi kiểu như: "vào diễn đàn", "mở bài giảng giao tiếp", "đăng nhập". Mình sẽ hiện nút để cậu bấm trực tiếp.'
+        'Chào cậu! Mình là Z-Mate. Kỹ năng hiện có: Võ thuật, Giao tiếp, Quản lý thời gian, Tài chính, Tư duy. Cậu cứ hỏi, mình sẽ hiện nút để bấm trực tiếp.'
     }
   ])
   const [isLoading, setIsLoading] = useState(false)
@@ -304,6 +304,13 @@ function App() {
   const getChatActionSuggestions = userText => {
     const normalizedInput = normalizeText(userText)
     const suggestions = []
+    const skillKeywordMap = {
+      'Võ thuật': ['vo thuat', 'vo', 'martial'],
+      'Giao tiếp': ['giao tiep', 'giao tiep ung xu', 'communication'],
+      'Quản lý thời gian': ['quan ly thoi gian', 'thoi gian', 'time management', 'pomodoro'],
+      'Tài chính': ['tai chinh', 'tien bac', 'chi tieu', 'money', 'finance'],
+      'Tư duy': ['tu duy', 'phan bien', 'critical thinking', 'mindset']
+    }
 
     const addSuggestion = action => {
       if (!suggestions.find(item => item.id === action.id)) {
@@ -344,16 +351,17 @@ function App() {
       normalizedInput.includes('video') ||
       normalizedInput.includes('bai giang') ||
       normalizedInput.includes('hoc') ||
-      normalizedInput.includes('ky nang')
+      normalizedInput.includes('ky nang') ||
+      normalizedInput.includes('co nhung ky nang nao') ||
+      normalizedInput.includes('co gi de hoc')
     ) {
       categories.forEach(category => {
         addSuggestion({ id: `open-category:${category}`, label: `Học ${category}` })
       })
     }
 
-    categories.forEach(category => {
-      const normalizedCategory = normalizeText(category)
-      if (normalizedInput.includes(normalizedCategory)) {
+    Object.entries(skillKeywordMap).forEach(([category, keywords]) => {
+      if (keywords.some(keyword => normalizedInput.includes(keyword))) {
         addSuggestion({ id: `open-category:${category}`, label: `Mở ${category}` })
       }
     })
@@ -362,9 +370,12 @@ function App() {
       addSuggestion({ id: 'go-home', label: 'Trang chủ' })
       addSuggestion({ id: 'go-forum', label: 'Diễn đàn' })
       addSuggestion({ id: 'login', label: 'Đăng nhập' })
+      categories.forEach(category => {
+        addSuggestion({ id: `open-category:${category}`, label: `Học ${category}` })
+      })
     }
 
-    return suggestions.slice(0, 5)
+    return suggestions.slice(0, 10)
   }
 
   const handleChatAction = actionId => {
