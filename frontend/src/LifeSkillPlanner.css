@@ -1,0 +1,121 @@
+.lifeskill-board {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--card-shadow);
+  padding: 22px;
+}
+
+.lifeskill-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.lifeskill-header h2 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 24px;
+  color: var(--text-main);
+}
+
+.lifeskill-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lifeskill-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  background: #fffdfb;
+}
+
+.lifeskill-card h3 {
+  margin-bottom: 10px;
+}
+
+.lifeskill-tools,
+.lifeskill-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.lifeskill-tools input,
+.lifeskill-form-grid input,
+.lifeskill-form-grid select,
+.lifeskill-form-grid textarea {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text-main);
+}
+
+.student-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.student-item {
+  width: 100%;
+  border: 1px solid #f1dfd2;
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.student-item.active {
+  background: #fff3eb;
+  border-color: #ffc9ad;
+}
+
+.student-item span,
+.note-text {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.lifeskill-form-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.timeline-item {
+  border: 1px dashed #f0dfcf;
+  border-radius: 10px;
+  padding: 10px;
+  background: #fff;
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 1024px) {
+  .lifeskill-grid {
+    grid-template-columns: 1fr;
+  }
+}
