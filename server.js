@@ -455,8 +455,18 @@ const ensureAdminUser = async () => {
       shouldSave = true;
     }
 
-    if (!existingAdmin.status) {
+    if (existingAdmin.status !== 'active') {
       existingAdmin.status = 'active';
+      shouldSave = true;
+    }
+
+    if ((existingAdmin.violationCount || 0) !== 0) {
+      existingAdmin.violationCount = 0;
+      shouldSave = true;
+    }
+
+    if (existingAdmin.lastViolationAt) {
+      existingAdmin.lastViolationAt = null;
       shouldSave = true;
     }
 
@@ -963,7 +973,7 @@ app.post('/api/moderation/report', async (req, res) => {
 
     if (moderation.decision === 'delete' && targetAuthor) {
       const violatingUser = await User.findOne({ username: String(targetAuthor).trim() });
-      if (violatingUser) {
+      if (violatingUser && violatingUser.role !== 'admin') {
         violatingUser.violationCount = (violatingUser.violationCount || 0) + 1;
         violatingUser.lastViolationAt = new Date();
 
