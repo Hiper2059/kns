@@ -6,15 +6,33 @@ const mongoose = require('mongoose');
 
 const app = express();
 
-const allowedOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
+const normalizeOrigin = value => (value || '').trim().replace(/\/$/, '');
+
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wildcardToRegex = pattern => {
+  const escaped = escapeRegex(pattern).replace(/\\\*/g, '.*');
+  return new RegExp(`^${escaped}$`);
+};
+
+const configuredOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
   .split(',')
-  .map(origin => origin.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
+
+const allowedOrigins = configuredOrigins.filter(origin => !origin.includes('*'));
+const allowedOriginRegexes = configuredOrigins
+  .filter(origin => origin.includes('*'))
+  .map(wildcardToRegex);
+
+const isAllowedOrigin = requestOrigin =>
+  allowedOrigins.includes(requestOrigin) ||
+  allowedOriginRegexes.some(regex => regex.test(requestOrigin));
 
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const requestOrigin = normalizeOrigin(origin);
+      if (!requestOrigin || isAllowedOrigin(requestOrigin)) {
         callback(null, true);
         return;
       }
