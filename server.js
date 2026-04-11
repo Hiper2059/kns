@@ -83,6 +83,7 @@ const User = mongoose.model('User', userSchema);
 const normalizeRole = value => (value === 'admin' ? 'admin' : 'user');
 const allowedStatuses = new Set(['active', 'suspended', 'banned']);
 const getEffectiveStatus = user => user?.status || 'active';
+const getEffectiveViolationCount = user => (user?.role === 'admin' ? 0 : user?.violationCount || 0);
 
 const videoLinkSchema = new mongoose.Schema(
   {
@@ -542,7 +543,7 @@ app.post('/api/login', async (req, res) => {
       username: user.username,
       role: user.role,
       status: userStatus,
-      violationCount: user.violationCount || 0
+      violationCount: getEffectiveViolationCount(user)
     });
   } catch (error) {
     console.error('Loi dang nhap:', error);
@@ -973,17 +974,32 @@ app.post('/api/moderation/report', async (req, res) => {
 
     if (moderation.decision === 'delete' && targetAuthor) {
       const violatingUser = await User.findOne({ username: String(targetAuthor).trim() });
-      if (violatingUser && violatingUser.role !== 'admin') {
-        violatingUser.violationCount = (violatingUser.violationCount || 0) + 1;
-        violatingUser.lastViolationAt = new Date();
+      if (violatingUser) {
+        if (violatingUser.role === 'admin') {
+          if (violatingUser.status !== 'active') {
+            violatingUser.status = 'active';
+          }
+          if ((violatingUser.violationCount || 0) !== 0) {
+            violatingUser.violationCount = 0;
+          }
+          if (violatingUser.lastViolationAt) {
+            violatingUser.lastViolationAt = null;
+          }
+          await violatingUser.save();
+          accountStatus = 'active';
+          violationCount = 0;
+        } else {
+          violatingUser.violationCount = (violatingUser.violationCount || 0) + 1;
+          violatingUser.lastViolationAt = new Date();
 
-        if (violatingUser.violationCount >= 3 && violatingUser.status === 'active') {
-          violatingUser.status = 'suspended';
+          if (violatingUser.violationCount >= 3 && violatingUser.status === 'active') {
+            violatingUser.status = 'suspended';
+          }
+
+          await violatingUser.save();
+          accountStatus = violatingUser.status;
+          violationCount = violatingUser.violationCount;
         }
-
-        await violatingUser.save();
-        accountStatus = violatingUser.status;
-        violationCount = violatingUser.violationCount;
       }
     }
 
