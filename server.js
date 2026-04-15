@@ -651,7 +651,7 @@ const requireAdmin = async (req, res, next) => {
   }
 };
 
-const normalizeCsvField = value => {
+const normalizeArrayField = value => {
   if (Array.isArray(value)) {
     return value
       .map(item => String(item || '').trim())
@@ -670,14 +670,14 @@ const toLifeSkillStudentPayload = body => ({
   className: String(body.className || '').trim(),
   gradeLevel: String(body.gradeLevel || '').trim(),
   psychologyTraits: String(body.psychologyTraits || '').trim(),
-  strengths: normalizeCsvField(body.strengths),
-  weaknesses: normalizeCsvField(body.weaknesses),
-  trainingGoals: normalizeCsvField(body.trainingGoals),
-  socialSkills: normalizeCsvField(body.socialSkills),
-  learningSkills: normalizeCsvField(body.learningSkills)
+  strengths: normalizeArrayField(body.strengths),
+  weaknesses: normalizeArrayField(body.weaknesses),
+  trainingGoals: normalizeArrayField(body.trainingGoals),
+  socialSkills: normalizeArrayField(body.socialSkills),
+  learningSkills: normalizeArrayField(body.learningSkills)
 });
 
-const toFixedNumber = (value, precision = 2) => Number(Number(value || 0).toFixed(precision));
+const toFixedNumber = (value, precision = 2) => Number((Number(value) || 0).toFixed(precision));
 
 const connectDatabase = async () => {
   const mongoUri = process.env.MONGODB_URI;
@@ -798,9 +798,7 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-app.use('/api/lifeskill', lifeSkillRateLimiter);
-
-app.get('/api/lifeskill/students', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/students', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const keyword = String(req.query.keyword || '').trim();
     const filter = {};
@@ -818,7 +816,7 @@ app.get('/api/lifeskill/students', requireActiveUser, async (req, res) => {
   }
 });
 
-app.post('/api/lifeskill/students', requireActiveUser, requireAdmin, async (req, res) => {
+app.post('/api/lifeskill/students', lifeSkillRateLimiter, requireActiveUser, requireAdmin, async (req, res) => {
   try {
     const payload = toLifeSkillStudentPayload(req.body);
 
@@ -839,7 +837,7 @@ app.post('/api/lifeskill/students', requireActiveUser, requireAdmin, async (req,
   }
 });
 
-app.patch('/api/lifeskill/students/:id', requireActiveUser, requireAdmin, async (req, res) => {
+app.patch('/api/lifeskill/students/:id', lifeSkillRateLimiter, requireActiveUser, requireAdmin, async (req, res) => {
   try {
     const payload = toLifeSkillStudentPayload(req.body);
 
@@ -870,7 +868,7 @@ app.patch('/api/lifeskill/students/:id', requireActiveUser, requireAdmin, async 
   }
 });
 
-app.get('/api/lifeskill/assessments', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/assessments', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const studentId = String(req.query.studentId || '').trim();
     if (!studentId) {
@@ -885,7 +883,7 @@ app.get('/api/lifeskill/assessments', requireActiveUser, async (req, res) => {
   }
 });
 
-app.post('/api/lifeskill/assessments', requireActiveUser, requireAdmin, async (req, res) => {
+app.post('/api/lifeskill/assessments', lifeSkillRateLimiter, requireActiveUser, requireAdmin, async (req, res) => {
   try {
     const { studentId, phase, skillScores, summary, recommendedPath } = req.body;
     if (!studentId || !phase || !Array.isArray(skillScores) || !skillScores.length) {
@@ -924,7 +922,7 @@ app.post('/api/lifeskill/assessments', requireActiveUser, requireAdmin, async (r
   }
 });
 
-app.get('/api/lifeskill/training-plans', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/training-plans', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const studentId = String(req.query.studentId || '').trim();
     if (!studentId) {
@@ -939,7 +937,7 @@ app.get('/api/lifeskill/training-plans', requireActiveUser, async (req, res) => 
   }
 });
 
-app.post('/api/lifeskill/training-plans', requireActiveUser, requireAdmin, async (req, res) => {
+app.post('/api/lifeskill/training-plans', lifeSkillRateLimiter, requireActiveUser, requireAdmin, async (req, res) => {
   try {
     const { studentId, month, topic, learningContent, practiceContent, evaluationCriteria } = req.body;
     if (!studentId || !topic) {
@@ -973,7 +971,7 @@ app.post('/api/lifeskill/training-plans', requireActiveUser, requireAdmin, async
   }
 });
 
-app.get('/api/lifeskill/group-activities', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/group-activities', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const className = String(req.query.className || '').trim();
     const filter = className ? { className } : {};
@@ -985,7 +983,7 @@ app.get('/api/lifeskill/group-activities', requireActiveUser, async (req, res) =
   }
 });
 
-app.post('/api/lifeskill/group-activities', requireActiveUser, requireAdmin, async (req, res) => {
+app.post('/api/lifeskill/group-activities', lifeSkillRateLimiter, requireActiveUser, requireAdmin, async (req, res) => {
   try {
     const { className, topic, exchangePrompt, participationLevel, teacherComment } = req.body;
     if (!className || !topic) {
@@ -1008,7 +1006,7 @@ app.post('/api/lifeskill/group-activities', requireActiveUser, requireAdmin, asy
   }
 });
 
-app.get('/api/lifeskill/reports', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/reports', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const view = String(req.query.view || 'class').trim();
     const [students, assessments] = await Promise.all([
@@ -1112,7 +1110,7 @@ app.get('/api/lifeskill/reports', requireActiveUser, async (req, res) => {
   }
 });
 
-app.get('/api/lifeskill/monitoring/:studentId', requireActiveUser, async (req, res) => {
+app.get('/api/lifeskill/monitoring/:studentId', lifeSkillRateLimiter, requireActiveUser, async (req, res) => {
   try {
     const studentId = String(req.params.studentId || '').trim();
     const student = await LifeSkillStudent.findById(studentId).lean();
