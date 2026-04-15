@@ -42,6 +42,34 @@ app.use(
 );
 app.use(express.json());
 
+const createInMemoryRateLimiter = ({ windowMs, maxRequests }) => {
+  const buckets = new Map();
+
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = `${req.ip || 'unknown'}:${req.path}`;
+    const current = buckets.get(key);
+
+    if (!current || now > current.resetAt) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+
+    if (current.count >= maxRequests) {
+      return res.status(429).json({ message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau.' });
+    }
+
+    current.count += 1;
+    next();
+  };
+};
+
+const lifeSkillRateLimiter = createInMemoryRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 120
+});
+const UNASSIGNED_CLASS_NAME = 'Chưa phân lớp';
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -770,14 +798,15 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
+app.use('/api/lifeskill', lifeSkillRateLimiter);
+
 app.get('/api/lifeskill/students', requireActiveUser, async (req, res) => {
   try {
     const keyword = String(req.query.keyword || '').trim();
     const filter = {};
 
     if (keyword) {
-      const safeKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(safeKeyword, 'i');
+      const regex = new RegExp(escapeRegex(keyword), 'i');
       filter.$or = [{ fullName: regex }, { studentCode: regex }, { className: regex }];
     }
 
@@ -1057,7 +1086,7 @@ app.get('/api/lifeskill/reports', requireActiveUser, async (req, res) => {
     }, {});
 
     const classStats = students.reduce((acc, student) => {
-      const classKey = student.className || 'Chưa phân lớp';
+      const classKey = student.className || UNASSIGNED_CLASS_NAME;
       if (!acc[classKey]) {
         acc[classKey] = { students: 0, totalScore: 0, scoreCount: 0 };
       }
