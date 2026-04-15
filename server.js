@@ -247,6 +247,197 @@ const forumCommentSchema = new mongoose.Schema(
 const ForumPost = mongoose.model('ForumPost', forumPostSchema);
 const ForumComment = mongoose.model('ForumComment', forumCommentSchema);
 
+const lifeSkillStudentSchema = new mongoose.Schema(
+  {
+    studentCode: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true
+    },
+    fullName: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    className: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    gradeLevel: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    psychologyTraits: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    strengths: {
+      type: [String],
+      default: []
+    },
+    weaknesses: {
+      type: [String],
+      default: []
+    },
+    trainingGoals: {
+      type: [String],
+      default: []
+    },
+    socialSkills: {
+      type: [String],
+      default: []
+    },
+    learningSkills: {
+      type: [String],
+      default: []
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const lifeSkillAssessmentSchema = new mongoose.Schema(
+  {
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'LifeSkillStudent',
+      required: true,
+      index: true
+    },
+    phase: {
+      type: String,
+      enum: ['initial', 'periodic', 'final'],
+      required: true
+    },
+    skillScores: [
+      {
+        skill: {
+          type: String,
+          required: true,
+          trim: true
+        },
+        score: {
+          type: Number,
+          required: true,
+          min: 0,
+          max: 10
+        }
+      }
+    ],
+    summary: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    recommendedPath: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    createdBy: {
+      type: String,
+      required: true,
+      trim: true
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const lifeSkillTrainingPlanSchema = new mongoose.Schema(
+  {
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'LifeSkillStudent',
+      required: true,
+      index: true
+    },
+    month: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 12
+    },
+    topic: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    learningContent: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    practiceContent: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    evaluationCriteria: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    createdBy: {
+      type: String,
+      required: true,
+      trim: true
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const lifeSkillGroupActivitySchema = new mongoose.Schema(
+  {
+    className: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    topic: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    exchangePrompt: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    participationLevel: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    teacherComment: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    createdBy: {
+      type: String,
+      required: true,
+      trim: true
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const LifeSkillStudent = mongoose.model('LifeSkillStudent', lifeSkillStudentSchema);
+const LifeSkillAssessment = mongoose.model('LifeSkillAssessment', lifeSkillAssessmentSchema);
+const LifeSkillTrainingPlan = mongoose.model('LifeSkillTrainingPlan', lifeSkillTrainingPlanSchema);
+const LifeSkillGroupActivity = mongoose.model('LifeSkillGroupActivity', lifeSkillGroupActivitySchema);
+
 const defaultCategoryVideos = {
   'Võ thuật': [
     'https://www.youtube.com/embed/5_9Q52gE1yI',
@@ -432,6 +623,34 @@ const requireAdmin = async (req, res, next) => {
   }
 };
 
+const normalizeCsvField = value => {
+  if (Array.isArray(value)) {
+    return value
+      .map(item => String(item || '').trim())
+      .filter(Boolean);
+  }
+
+  return String(value || '')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+};
+
+const toLifeSkillStudentPayload = body => ({
+  studentCode: String(body.studentCode || '').trim(),
+  fullName: String(body.fullName || '').trim(),
+  className: String(body.className || '').trim(),
+  gradeLevel: String(body.gradeLevel || '').trim(),
+  psychologyTraits: String(body.psychologyTraits || '').trim(),
+  strengths: normalizeCsvField(body.strengths),
+  weaknesses: normalizeCsvField(body.weaknesses),
+  trainingGoals: normalizeCsvField(body.trainingGoals),
+  socialSkills: normalizeCsvField(body.socialSkills),
+  learningSkills: normalizeCsvField(body.learningSkills)
+});
+
+const toFixedNumber = (value, precision = 2) => Number(Number(value || 0).toFixed(precision));
+
 const connectDatabase = async () => {
   const mongoUri = process.env.MONGODB_URI;
 
@@ -548,6 +767,367 @@ app.post('/api/login', async (req, res) => {
   } catch (error) {
     console.error('Loi dang nhap:', error);
     res.status(500).json({ message: 'Lỗi hệ thống khi đăng nhập.' });
+  }
+});
+
+app.get('/api/lifeskill/students', requireActiveUser, async (req, res) => {
+  try {
+    const keyword = String(req.query.keyword || '').trim();
+    const filter = {};
+
+    if (keyword) {
+      const safeKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(safeKeyword, 'i');
+      filter.$or = [{ fullName: regex }, { studentCode: regex }, { className: regex }];
+    }
+
+    const students = await LifeSkillStudent.find(filter).sort({ className: 1, fullName: 1 }).lean();
+    res.json({ students });
+  } catch (error) {
+    console.error('Loi lay danh sach hoc sinh:', error);
+    res.status(500).json({ message: 'Không tải được danh sách học sinh.' });
+  }
+});
+
+app.post('/api/lifeskill/students', requireActiveUser, requireAdmin, async (req, res) => {
+  try {
+    const payload = toLifeSkillStudentPayload(req.body);
+
+    if (!payload.studentCode || !payload.fullName || !payload.className || !payload.gradeLevel) {
+      return res.status(400).json({ message: 'Thiếu thông tin bắt buộc của học sinh.' });
+    }
+
+    const existed = await LifeSkillStudent.exists({ studentCode: payload.studentCode });
+    if (existed) {
+      return res.status(409).json({ message: 'Mã học sinh đã tồn tại.' });
+    }
+
+    const student = await LifeSkillStudent.create(payload);
+    res.status(201).json({ student });
+  } catch (error) {
+    console.error('Loi tao hoc sinh:', error);
+    res.status(500).json({ message: 'Không tạo được hồ sơ học sinh.' });
+  }
+});
+
+app.patch('/api/lifeskill/students/:id', requireActiveUser, requireAdmin, async (req, res) => {
+  try {
+    const payload = toLifeSkillStudentPayload(req.body);
+
+    if (!payload.fullName || !payload.className || !payload.gradeLevel) {
+      return res.status(400).json({ message: 'Thiếu thông tin cập nhật học sinh.' });
+    }
+
+    const student = await LifeSkillStudent.findById(req.params.id);
+    if (!student) {
+      return res.status(404).json({ message: 'Không tìm thấy học sinh.' });
+    }
+
+    student.fullName = payload.fullName;
+    student.className = payload.className;
+    student.gradeLevel = payload.gradeLevel;
+    student.psychologyTraits = payload.psychologyTraits;
+    student.strengths = payload.strengths;
+    student.weaknesses = payload.weaknesses;
+    student.trainingGoals = payload.trainingGoals;
+    student.socialSkills = payload.socialSkills;
+    student.learningSkills = payload.learningSkills;
+    await student.save();
+
+    res.json({ student });
+  } catch (error) {
+    console.error('Loi cap nhat hoc sinh:', error);
+    res.status(500).json({ message: 'Không cập nhật được hồ sơ học sinh.' });
+  }
+});
+
+app.get('/api/lifeskill/assessments', requireActiveUser, async (req, res) => {
+  try {
+    const studentId = String(req.query.studentId || '').trim();
+    if (!studentId) {
+      return res.status(400).json({ message: 'Thiếu studentId.' });
+    }
+
+    const assessments = await LifeSkillAssessment.find({ studentId }).sort({ createdAt: -1 }).lean();
+    res.json({ assessments });
+  } catch (error) {
+    console.error('Loi lay danh gia:', error);
+    res.status(500).json({ message: 'Không tải được dữ liệu đánh giá.' });
+  }
+});
+
+app.post('/api/lifeskill/assessments', requireActiveUser, requireAdmin, async (req, res) => {
+  try {
+    const { studentId, phase, skillScores, summary, recommendedPath } = req.body;
+    if (!studentId || !phase || !Array.isArray(skillScores) || !skillScores.length) {
+      return res.status(400).json({ message: 'Thiếu dữ liệu để tạo đánh giá.' });
+    }
+
+    const student = await LifeSkillStudent.findById(studentId).lean();
+    if (!student) {
+      return res.status(404).json({ message: 'Không tìm thấy học sinh.' });
+    }
+
+    const normalizedSkillScores = skillScores
+      .map(item => ({
+        skill: String(item?.skill || '').trim(),
+        score: Number(item?.score)
+      }))
+      .filter(item => item.skill && Number.isFinite(item.score) && item.score >= 0 && item.score <= 10);
+
+    if (!normalizedSkillScores.length) {
+      return res.status(400).json({ message: 'Điểm kỹ năng không hợp lệ.' });
+    }
+
+    const assessment = await LifeSkillAssessment.create({
+      studentId,
+      phase,
+      skillScores: normalizedSkillScores,
+      summary: String(summary || '').trim(),
+      recommendedPath: String(recommendedPath || '').trim(),
+      createdBy: req.currentUser.username
+    });
+
+    res.status(201).json({ assessment });
+  } catch (error) {
+    console.error('Loi tao danh gia:', error);
+    res.status(500).json({ message: 'Không tạo được bản đánh giá.' });
+  }
+});
+
+app.get('/api/lifeskill/training-plans', requireActiveUser, async (req, res) => {
+  try {
+    const studentId = String(req.query.studentId || '').trim();
+    if (!studentId) {
+      return res.status(400).json({ message: 'Thiếu studentId.' });
+    }
+
+    const plans = await LifeSkillTrainingPlan.find({ studentId }).sort({ month: 1, createdAt: -1 }).lean();
+    res.json({ plans });
+  } catch (error) {
+    console.error('Loi lay ke hoach dao tao:', error);
+    res.status(500).json({ message: 'Không tải được kế hoạch đào tạo.' });
+  }
+});
+
+app.post('/api/lifeskill/training-plans', requireActiveUser, requireAdmin, async (req, res) => {
+  try {
+    const { studentId, month, topic, learningContent, practiceContent, evaluationCriteria } = req.body;
+    if (!studentId || !topic) {
+      return res.status(400).json({ message: 'Thiếu dữ liệu kế hoạch đào tạo.' });
+    }
+
+    const student = await LifeSkillStudent.findById(studentId).lean();
+    if (!student) {
+      return res.status(404).json({ message: 'Không tìm thấy học sinh.' });
+    }
+
+    const normalizedMonth = Number(month);
+    if (!Number.isFinite(normalizedMonth) || normalizedMonth < 1 || normalizedMonth > 12) {
+      return res.status(400).json({ message: 'Tháng đào tạo không hợp lệ.' });
+    }
+
+    const plan = await LifeSkillTrainingPlan.create({
+      studentId,
+      month: Math.floor(normalizedMonth),
+      topic: String(topic).trim(),
+      learningContent: String(learningContent || '').trim(),
+      practiceContent: String(practiceContent || '').trim(),
+      evaluationCriteria: String(evaluationCriteria || '').trim(),
+      createdBy: req.currentUser.username
+    });
+
+    res.status(201).json({ plan });
+  } catch (error) {
+    console.error('Loi tao ke hoach dao tao:', error);
+    res.status(500).json({ message: 'Không tạo được kế hoạch đào tạo.' });
+  }
+});
+
+app.get('/api/lifeskill/group-activities', requireActiveUser, async (req, res) => {
+  try {
+    const className = String(req.query.className || '').trim();
+    const filter = className ? { className } : {};
+    const activities = await LifeSkillGroupActivity.find(filter).sort({ createdAt: -1 }).lean();
+    res.json({ activities });
+  } catch (error) {
+    console.error('Loi lay hoat dong nhom:', error);
+    res.status(500).json({ message: 'Không tải được hoạt động nhóm.' });
+  }
+});
+
+app.post('/api/lifeskill/group-activities', requireActiveUser, requireAdmin, async (req, res) => {
+  try {
+    const { className, topic, exchangePrompt, participationLevel, teacherComment } = req.body;
+    if (!className || !topic) {
+      return res.status(400).json({ message: 'Thiếu lớp hoặc chủ đề hoạt động.' });
+    }
+
+    const activity = await LifeSkillGroupActivity.create({
+      className: String(className).trim(),
+      topic: String(topic).trim(),
+      exchangePrompt: String(exchangePrompt || '').trim(),
+      participationLevel: String(participationLevel || '').trim(),
+      teacherComment: String(teacherComment || '').trim(),
+      createdBy: req.currentUser.username
+    });
+
+    res.status(201).json({ activity });
+  } catch (error) {
+    console.error('Loi tao hoat dong nhom:', error);
+    res.status(500).json({ message: 'Không lưu được hoạt động nhóm.' });
+  }
+});
+
+app.get('/api/lifeskill/reports', requireActiveUser, async (req, res) => {
+  try {
+    const view = String(req.query.view || 'class').trim();
+    const [students, assessments] = await Promise.all([
+      LifeSkillStudent.find({}).lean(),
+      LifeSkillAssessment.find({}).sort({ createdAt: -1 }).lean()
+    ]);
+
+    if (view === 'student') {
+      const assessmentMap = assessments.reduce((acc, item) => {
+        const key = String(item.studentId);
+        if (!acc[key]) {
+          acc[key] = [];
+        }
+        acc[key].push(item);
+        return acc;
+      }, {});
+
+      const report = students.map(student => {
+        const rows = assessmentMap[String(student._id)] || [];
+        const allScores = rows.flatMap(row => row.skillScores || []).map(row => Number(row.score));
+        const avgScore = allScores.length
+          ? toFixedNumber(allScores.reduce((sum, score) => sum + score, 0) / allScores.length)
+          : 0;
+        return {
+          studentId: student._id,
+          fullName: student.fullName,
+          studentCode: student.studentCode,
+          className: student.className,
+          avgScore,
+          latestPhase: rows[0]?.phase || 'N/A'
+        };
+      });
+
+      return res.json({ report });
+    }
+
+    if (view === 'skill') {
+      const skillStats = {};
+      assessments.forEach(assessment => {
+        (assessment.skillScores || []).forEach(item => {
+          const skill = String(item.skill || '').trim();
+          const score = Number(item.score);
+          if (!skill || !Number.isFinite(score)) {
+            return;
+          }
+          if (!skillStats[skill]) {
+            skillStats[skill] = { total: 0, count: 0 };
+          }
+          skillStats[skill].total += score;
+          skillStats[skill].count += 1;
+        });
+      });
+
+      const report = Object.entries(skillStats).map(([skill, stat]) => ({
+        skill,
+        average: stat.count ? toFixedNumber(stat.total / stat.count) : 0,
+        count: stat.count
+      }));
+
+      return res.json({ report });
+    }
+
+    const studentScores = assessments.reduce((acc, assessment) => {
+      const studentId = String(assessment.studentId);
+      if (!acc[studentId]) {
+        acc[studentId] = [];
+      }
+      (assessment.skillScores || []).forEach(item => {
+        const score = Number(item.score);
+        if (Number.isFinite(score)) {
+          acc[studentId].push(score);
+        }
+      });
+      return acc;
+    }, {});
+
+    const classStats = students.reduce((acc, student) => {
+      const classKey = student.className || 'Chưa phân lớp';
+      if (!acc[classKey]) {
+        acc[classKey] = { students: 0, totalScore: 0, scoreCount: 0 };
+      }
+      acc[classKey].students += 1;
+      const scoreList = studentScores[String(student._id)] || [];
+      scoreList.forEach(score => {
+        acc[classKey].totalScore += score;
+        acc[classKey].scoreCount += 1;
+      });
+      return acc;
+    }, {});
+
+    const report = Object.entries(classStats).map(([className, stat]) => ({
+      className,
+      students: stat.students,
+      average: stat.scoreCount ? toFixedNumber(stat.totalScore / stat.scoreCount) : 0
+    }));
+
+    res.json({ report });
+  } catch (error) {
+    console.error('Loi lay bao cao lifeskill:', error);
+    res.status(500).json({ message: 'Không tải được báo cáo.' });
+  }
+});
+
+app.get('/api/lifeskill/monitoring/:studentId', requireActiveUser, async (req, res) => {
+  try {
+    const studentId = String(req.params.studentId || '').trim();
+    const student = await LifeSkillStudent.findById(studentId).lean();
+    if (!student) {
+      return res.status(404).json({ message: 'Không tìm thấy học sinh.' });
+    }
+
+    const assessments = await LifeSkillAssessment.find({ studentId }).sort({ createdAt: -1 }).lean();
+    const statBySkill = {};
+
+    assessments.forEach(assessment => {
+      (assessment.skillScores || []).forEach(item => {
+        const skill = String(item.skill || '').trim();
+        const score = Number(item.score);
+        if (!skill || !Number.isFinite(score)) {
+          return;
+        }
+        if (!statBySkill[skill]) {
+          statBySkill[skill] = { total: 0, count: 0 };
+        }
+        statBySkill[skill].total += score;
+        statBySkill[skill].count += 1;
+      });
+    });
+
+    const averageBySkill = Object.entries(statBySkill).map(([skill, stat]) => ({
+      skill,
+      average: stat.count ? toFixedNumber(stat.total / stat.count) : 0
+    }));
+
+    const recommendedFocus = [...averageBySkill]
+      .sort((a, b) => a.average - b.average)
+      .slice(0, 3)
+      .map(item => item.skill);
+
+    res.json({
+      studentId: student._id,
+      fullName: student.fullName,
+      averageBySkill,
+      recommendedFocus
+    });
+  } catch (error) {
+    console.error('Loi lay monitoring hoc sinh:', error);
+    res.status(500).json({ message: 'Không tải được dữ liệu theo dõi.' });
   }
 });
 

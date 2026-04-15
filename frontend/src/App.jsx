@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import YouTube from 'react-youtube'
 import './App.css'
+import LifeSkillPlanner from './LifeSkillPlanner'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
@@ -1169,6 +1170,9 @@ function App() {
           <button className={activeTab === 'forum' ? 'active' : ''} onClick={goToForumTab}>
             Diễn đàn
           </button>
+          <button className={activeTab === 'lms' ? 'active' : ''} onClick={() => setActiveTab('lms')}>
+            LMS
+          </button>
           {currentRole === 'admin' && (
             <button className={activeTab === 'manage' ? 'active' : ''} onClick={() => setActiveTab('manage')}>
               Quản lý user
@@ -1587,6 +1591,14 @@ function App() {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'lms' && (
+          <LifeSkillPlanner
+            apiBaseUrl={API_BASE_URL}
+            currentUser={currentUser}
+            currentRole={currentRole}
+          />
         )}
 
         {activeTab === 'manage' && currentRole === 'admin' && (
